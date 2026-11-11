@@ -136,6 +136,23 @@ func removeAgent(id string, force bool) (string, error) {
 		return fmt.Sprintf("Removed the agent in this checkout (%s). Checkout kept on branch %s; task docs kept in the kovan store.", id, m.Branch), nil
 	}
 
+	// A worktree deleted by hand has nothing to tear down: no hook to run in it,
+	// nothing for git to remove. Only git's record of it, if any, goes.
+	if !exists(m.Worktree) {
+		if alive, _ := run.Exists(m.Tmux); alive {
+			if err := run.Kill(m.Tmux); err != nil {
+				return "", err
+			}
+		}
+		if err := repo.WorktreePrune(); err != nil {
+			return "", err
+		}
+		if err := session.RemovePointer(m.Tmux); err != nil {
+			return "", err
+		}
+		return fmt.Sprintf("Removed %s. Its worktree was already gone; branch %s kept; task docs kept in the kovan store.", id, m.Branch), nil
+	}
+
 	main, err := repo.MainWorktree()
 	if err != nil {
 		return "", err

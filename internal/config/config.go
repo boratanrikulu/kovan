@@ -49,14 +49,12 @@ type Apps struct {
 	Terminal string `yaml:"terminal"` // board key t; empty → a new iTerm2 tab on macOS
 }
 
-// Account is an account an agent can run under. A Claude account's OAuth token
-// lives in a file (referenced, never inlined), read at launch; a Codex account
-// is its own CODEX_HOME, logged in once.
+// Account is an account an agent can run under: a home of the CLI's own,
+// logged in once (a Claude config dir, ~/.claude included, or a CODEX_HOME).
 type Account struct {
-	Agent     string            `yaml:"agent"` // the agent CLI it belongs to; default claude
-	TokenFile string            `yaml:"token_file"`
-	Home      string            `yaml:"home"` // the CLI's home dir for this account (codex: CODEX_HOME)
-	Env       map[string]string `yaml:"env"`
+	Agent string            `yaml:"agent"` // the agent CLI it belongs to; default claude
+	Home  string            `yaml:"home"`  // the CLI's home dir for this account (CLAUDE_CONFIG_DIR, CODEX_HOME)
+	Env   map[string]string `yaml:"env"`
 }
 
 // Tmux holds tmux options kovan applies to every agent session it spawns, so
@@ -181,8 +179,11 @@ func LoadGlobal() (*Global, error) {
 		g.Monitor.Model = "opus"
 	}
 	for name, acct := range g.Accounts {
-		acct.TokenFile = expandTilde(acct.TokenFile)
-		acct.Home = expandTilde(acct.Home)
+		if acct.Home != "" {
+			// Claude Code keys a login on the exact dir string, so every use of
+			// the home has to see the same one.
+			acct.Home = filepath.Clean(expandTilde(acct.Home))
+		}
 		if acct.Agent == "" {
 			acct.Agent = "claude"
 		}
@@ -273,11 +274,16 @@ const globalTemplate = `# kovan's own settings. Every line below is commented: t
 #   models:               # per agent CLI; wins over model
 #     codex: gpt-5.5
 
-# accounts:               # accounts an agent can run under
+# accounts:               # accounts an agent can run under, each on its own login
 #   personal:
-#     token_file: ~/.kovan/tokens/personal   # claude setup-token, then chmod 600
+#     home: ~/.claude                        # runs on ~/.claude's login
 #     env:                                   # extra env for this account's agents
 #       ANTHROPIC_DEFAULT_OPUS_MODEL: claude-opus-5[1m]
+#   company:
+#     home: ~/.claude-company                # its own Claude config dir, so it reports its own org;
+#                                            # kovan setup links ~/.claude's shared files into it, then run
+#                                            # once: cd ~/.kovan && CLAUDE_CONFIG_DIR=~/.claude-company claude
+#                                            # (each repo's first agent there asks to trust it)
 #   openai:
 #     agent: codex                           # a Codex account: its own CODEX_HOME,
 #     home: ~/.kovan/codex/openai            # logged in once with CODEX_HOME=... codex login

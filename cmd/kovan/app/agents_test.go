@@ -35,7 +35,7 @@ func TestHookTargets(t *testing.T) {
 	g := &config.Global{Accounts: map[string]config.Account{
 		"a": {Agent: agent.Codex, Home: acct},
 		"b": {Agent: agent.Codex, Home: acct},
-		"k": {Agent: agent.Claude, TokenFile: "/x"},
+		"k": {Agent: agent.Claude},
 	}}
 	want := []string{claude, filepath.Join(home, ".codex", "hooks.json"), filepath.Join(acct, "hooks.json")}
 	slices.Sort(want[1:])
@@ -87,7 +87,10 @@ func TestCodexConvo(t *testing.T) {
 // not carry its KOVAN_SESSION, or their hooks count as that agent's.
 func TestHelperSessionsAreNoAgents(t *testing.T) {
 	t.Setenv(sessionEnv, "kovan-x-1")
-	cmd := aiEditCommand("/some/dir/soul.md")
+	cmd, err := aiEditCommand("/some/dir/soul.md")
+	if err != nil {
+		t.Fatal(err)
+	}
 	for _, kv := range cmd.Env {
 		if strings.HasPrefix(kv, sessionEnv+"=") {
 			t.Errorf("method editor carries %s", kv)

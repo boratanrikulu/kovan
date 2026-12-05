@@ -57,12 +57,6 @@ func runInit(reference, account string) error {
 	if err != nil {
 		return err
 	}
-	// Validate the account before the launch, so a missing token file is a
-	// clear error here, not a session dying at "Not logged in".
-	tokenFile, err := accountTokenFile(global, data.Account)
-	if err != nil {
-		return err
-	}
 	home, err := config.Dir()
 	if err != nil {
 		return err
@@ -74,6 +68,11 @@ func runInit(reference, account string) error {
 	agentName := onboardAgent(global, repoCfg)
 	d, err := driverOf(agentName)
 	if err != nil {
+		return err
+	}
+	// Validate the account before the launch, so a missing home is a clear
+	// error here, not a session dying at "Not logged in".
+	if err := checkAccount(global, agentName, data.Account); err != nil {
 		return err
 	}
 
@@ -88,12 +87,13 @@ func runInit(reference, account string) error {
 	defer os.Remove(promptPath)
 
 	// Run in the repo (natural for reading/writing repo files); grant write
-	// access to ~/.kovan and the CLI's home (and the reference repo).
+	// access to ~/.kovan and the CLI's default home, whose CLAUDE.md the prompt
+	// reads (and the reference repo).
 	dirs := []string{home, d.DefaultHome()}
 	if reference != "" {
 		dirs = append(dirs, reference)
 	}
-	cmd := initLaunch(authPrefix(global, d, data.Account, tokenFile), d.Command(agent.Launch{
+	cmd := initLaunch(authPrefix(global, d, data.Account), d.Command(agent.Launch{
 		Bin:    agentBin(global, agentName),
 		Prompt: "Read " + promptPath + " and follow it to onboard this repository into kovan.",
 		Dirs:   dirs,
@@ -116,9 +116,8 @@ func onboardAgent(global *config.Global, repoCfg *config.Repo) string {
 	return resolveAgentName("", repoCfg.Agent, global.Agent)
 }
 
-// initLaunch runs the onboarding launch through a shell, which reads an
-// account's token file at exec time: like every other launch, only the path
-// appears in argv, never the token value.
+// initLaunch runs the onboarding launch through a shell, which applies the
+// account's prefix (its unsets, env and home) like every other launch.
 func initLaunch(prefix, command string) *exec.Cmd {
 	return exec.Command("sh", "-c", prefix+"exec "+command)
 }
@@ -131,16 +130,11 @@ func ensureHooks() error {
 	if err != nil {
 		return err
 	}
-	for _, t := range hookTargets(global) {
-		added, err := installHooks(t.path, t.d)
-		if err != nil {
-			return err
-		}
+	return installAllHooks(global, "", func(t hookTarget, added []string) {
 		if len(added) > 0 {
 			fmt.Printf("Installed kovan's %s hooks into %s.\n", t.d.Name(), t.path)
 		}
-	}
-	return nil
+	})
 }
 
 // prepareInit does the deterministic half of init: ensure ~/.kovan exists and

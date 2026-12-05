@@ -93,7 +93,7 @@ func writeLocked(m *session.Manifest) error {
 }
 
 // checkSwitch refuses a switch that cannot work: an unknown or uninstalled
-// CLI, or an account that is not that CLI's or has a bad token file.
+// CLI, or an account that is not that CLI's or has no usable home.
 func checkSwitch(global *config.Global, to, account string) (agent.Driver, error) {
 	d, err := agent.For(to)
 	if err != nil {
@@ -105,7 +105,7 @@ func checkSwitch(global *config.Global, to, account string) (agent.Driver, error
 	if acct, ok := global.Accounts[account]; ok && acctAgent(acct) != d.Name() {
 		return nil, fmt.Errorf("account %q is a %s account; this agent runs %s", account, acctAgent(acct), d.Name())
 	}
-	if _, err := accountTokenFile(global, account); err != nil {
+	if err := checkAccount(global, to, account); err != nil {
 		return nil, err
 	}
 	return d, nil

@@ -55,9 +55,20 @@ func (claude) OneShot(bin, model, instruction, method string) string {
 	return cmd + " -p " + Quote(instruction)
 }
 
-func (claude) PresetID() bool   { return true }
-func (claude) TokenEnv() string { return "CLAUDE_CODE_OAUTH_TOKEN" }
-func (claude) HomeEnv() string  { return "" }
+func (claude) PresetID() bool  { return true }
+func (claude) HomeEnv() string { return "CLAUDE_CONFIG_DIR" }
+
+// CredentialEnv lists what Claude Code uses ahead of a /login: a cloud or
+// platform provider switch, a bearer token, an API key, an OAuth token, a
+// named profile or federation.
+func (claude) CredentialEnv() []string {
+	return []string{
+		"CLAUDE_CODE_USE_BEDROCK", "CLAUDE_CODE_USE_VERTEX", "CLAUDE_CODE_USE_FOUNDRY",
+		"CLAUDE_CODE_USE_ANTHROPIC_AWS", "CLAUDE_CODE_USE_ANTHROPIC_GOOGLE_CLOUD", "CLAUDE_CODE_USE_MANTLE",
+		"ANTHROPIC_AUTH_TOKEN", "ANTHROPIC_API_KEY", "CLAUDE_CODE_OAUTH_TOKEN",
+		"ANTHROPIC_PROFILE", "ANTHROPIC_FEDERATION_RULE_ID",
+	}
+}
 
 func (claude) DefaultHome() string { return filepath.Join(homeDir(), ".claude") }
 

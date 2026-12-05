@@ -45,7 +45,7 @@ func TestSchemaOfGlobal(t *testing.T) {
 		"gates.patterns":         kindList,
 		"gates.patterns[].match": kindLeaf,
 		"accounts":               kindMap,
-		"accounts.*.token_file":  kindLeaf,
+		"accounts.*.home":        kindLeaf,
 		"tmux.options":           kindLeaf,
 	} {
 		if got, ok := s[path]; !ok || got != kind {
@@ -119,7 +119,7 @@ func TestCheckGlobalMentionInCommentSuppressesNew(t *testing.T) {
 }
 
 func TestCheckGlobalWildcardKeysAreKnown(t *testing.T) {
-	in := "accounts:\n  foo:\n    token_file: /tmp/x\n  bar:\n    token_file: /tmp/y\n"
+	in := "accounts:\n  foo:\n    home: /tmp/x\n  bar:\n    home: /tmp/y\n"
 	rep := CheckGlobal([]byte(in))
 	if len(rep.Dead) != 0 {
 		t.Fatalf("Dead = %+v; want none", rep.Dead)
@@ -189,13 +189,25 @@ func TestCheckPatternListKeys(t *testing.T) {
 // so the checker must not walk into it and call them dead. The account itself is
 // still schema-checked, so a typo one level up is still reported.
 func TestCheckGlobalFreeFormMap(t *testing.T) {
-	rep := CheckGlobal([]byte("accounts:\n  company:\n    token_file: /t\n" +
+	rep := CheckGlobal([]byte("accounts:\n  company:\n    home: /t\n" +
 		"    env:\n      ANTHROPIC_DEFAULT_OPUS_MODEL: claude-opus-5[1m]\n"))
 	if len(rep.Dead) != 0 {
 		t.Fatalf("Dead = %+v; want none (env keys are the user's)", rep.Dead)
 	}
-	typo := CheckGlobal([]byte("accounts:\n  company:\n    token_flie: /t\n"))
-	if len(typo.Dead) != 1 || typo.Dead[0].Path != "accounts.company.token_flie" {
-		t.Fatalf("Dead = %+v; want accounts.company.token_flie", typo.Dead)
+	typo := CheckGlobal([]byte("accounts:\n  company:\n    hoem: /t\n"))
+	if len(typo.Dead) != 1 || typo.Dead[0].Path != "accounts.company.hoem" {
+		t.Fatalf("Dead = %+v; want accounts.company.hoem", typo.Dead)
+	}
+}
+
+// TestTokenFileNotRead: token_file is a key kovan no longer reads.
+func TestTokenFileNotRead(t *testing.T) {
+	rep := CheckGlobal([]byte("accounts:\n  company:\n    token_file: /t\n    home: /h\n"))
+	var dead []string
+	for _, f := range rep.Dead {
+		dead = append(dead, f.Path)
+	}
+	if len(dead) != 1 || dead[0] != "accounts.company.token_file" {
+		t.Errorf("Dead = %v, want accounts.company.token_file", dead)
 	}
 }

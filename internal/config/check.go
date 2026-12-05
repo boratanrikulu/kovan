@@ -77,7 +77,7 @@ const (
 )
 
 // schemaOf walks a config struct's yaml tags and returns every known key path,
-// e.g. "gates.push", "gates.patterns[].match", "accounts.*.token_file".
+// e.g. "gates.push", "gates.patterns[].match", "accounts.*.home".
 func schemaOf(v any) map[string]nodeKind {
 	s := map[string]nodeKind{}
 	walkStruct(reflect.TypeOf(v), "", s)

@@ -71,8 +71,9 @@ type Driver interface {
 	// PresetID reports whether kovan can choose the session id up front. When
 	// it cannot, the id is learned from the first hook event.
 	PresetID() bool
-	// TokenEnv is the env var that carries an account's token, or "".
-	TokenEnv() string
+	// CredentialEnv are the env vars that authenticate ahead of the login saved
+	// in the CLI's home. kovan unsets them for an account's launch.
+	CredentialEnv() []string
 	// HomeEnv is the env var that moves the CLI's home dir, or "".
 	HomeEnv() string
 	// DefaultHome is the CLI's home dir when no account moves it.

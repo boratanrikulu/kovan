@@ -171,7 +171,7 @@ func TestSwitchAgentRefusals(t *testing.T) {
 	}
 
 	global, m = switchSetup(t, "x")
-	global.Accounts = map[string]config.Account{"personal": {Agent: agent.Claude, TokenFile: "/x"}}
+	global.Accounts = map[string]config.Account{"personal": {Agent: agent.Claude, Home: "/x/claude-personal"}}
 	if _, err := switchAgent(m, global, run, agent.Codex, "personal"); err == nil || !strings.Contains(err.Error(), "claude account") {
 		t.Errorf("err = %v, want a claude account refused for codex", err)
 	}

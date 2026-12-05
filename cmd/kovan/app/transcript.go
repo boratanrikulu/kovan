@@ -7,7 +7,6 @@ import (
 	"sync"
 
 	"github.com/boratanrikulu/kovan/internal/agent"
-	"github.com/boratanrikulu/kovan/internal/config"
 	"github.com/boratanrikulu/kovan/internal/session"
 )
 
@@ -26,17 +25,10 @@ type convo struct {
 	id   string
 }
 
-// convoOf locates the conversation of an agent running under account. Only a
-// CLI whose home an account can move (codex) needs the config to find it.
+// convoOf locates the conversation of an agent running under account.
 func convoOf(agentName, account, id string) convo {
 	d := mustDriver(agentName)
-	home := d.DefaultHome()
-	if account != "" && d.HomeEnv() != "" {
-		if global, err := config.LoadGlobal(); err == nil {
-			home = agentHome(global, d, account)
-		}
-	}
-	return convo{d: d, home: home, id: id}
+	return convo{d: d, home: homeOf(d, account), id: id}
 }
 
 // manifestConvo is the conversation of the agent a manifest describes.
@@ -58,6 +50,17 @@ func (c convo) tail(max int64) ([]byte, bool) {
 	return tail, true
 }
 
+// unlinked reports a Claude account home with no projects/ yet. The next
+// launch on it links ~/.claude/projects there, so its conversations are the
+// ones in ~/.claude. A home that keeps a projects/ of its own sees only that.
+func (c convo) unlinked() bool {
+	if c.d.Name() != agent.Claude || c.home == c.d.DefaultHome() {
+		return false
+	}
+	_, err := os.Lstat(filepath.Join(c.home, "projects"))
+	return os.IsNotExist(err)
+}
+
 // path locates the transcript, caching the hit. Not found means the CLI has
 // expired it: Claude Code prunes transcripts on a retention window (30 days by
 // default), long before a kovan agent's worktree and notes go anywhere.
@@ -72,6 +75,9 @@ func (c convo) path() (string, bool) {
 		transcriptPaths.Delete(c.id)
 	}
 	matches, err := filepath.Glob(c.d.TranscriptGlob(c.home, c.id))
+	if err == nil && len(matches) == 0 && c.unlinked() {
+		matches, err = filepath.Glob(c.d.TranscriptGlob(c.d.DefaultHome(), c.id))
+	}
 	if err != nil || len(matches) == 0 {
 		return "", false
 	}

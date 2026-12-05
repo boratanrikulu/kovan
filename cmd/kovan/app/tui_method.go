@@ -154,7 +154,12 @@ func (m model) handleMethodKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		return m, nil
 	case "E":
 		if path := focused(files, m.methodFile); path != "" {
-			return m, tea.ExecProcess(aiEditCommand(path), func(err error) tea.Msg {
+			cmd, err := aiEditCommand(path)
+			if err != nil {
+				m.setErr(err)
+				return m, nil
+			}
+			return m, tea.ExecProcess(cmd, func(err error) tea.Msg {
 				return methodEditedMsg{err: err}
 			})
 		}
@@ -185,8 +190,9 @@ func focused(files []method.File, i int) string {
 
 // aiEditCommand launches the default agent on a method file to revise it
 // interactively, under the default account. No extra dirs: the file's own
-// directory is the cwd.
-func aiEditCommand(path string) *exec.Cmd {
+// directory is the cwd. A default account it can't run under is an error,
+// rather than a revise on another login.
+func aiEditCommand(path string) (*exec.Cmd, error) {
 	global, err := config.LoadGlobal()
 	if err != nil {
 		global = &config.Global{}
@@ -194,20 +200,22 @@ func aiEditCommand(path string) *exec.Cmd {
 	d := mustDriver(global.Agent)
 	account, err := accountFor(global, d, "", "")
 	if err != nil {
-		account = ""
+		return nil, err
 	}
-	tokenFile, err := accountTokenFile(global, account)
-	if err != nil {
-		account, tokenFile = "", ""
+	if err := checkAccount(global, global.Agent, account); err != nil {
+		return nil, err
+	}
+	if err := readyClaudeHome(global, d, account); err != nil {
+		return nil, err
 	}
 	line := d.Command(agent.Launch{
 		Bin:    agentBin(global, global.Agent),
 		Prompt: "Open " + filepath.Base(path) + " and help me revise it. Ask what I want to change before editing.",
 	})
-	cmd := exec.Command("sh", "-c", authPrefix(global, d, account, tokenFile)+"exec "+line)
+	cmd := exec.Command("sh", "-c", authPrefix(global, d, account)+"exec "+line)
 	cmd.Dir = filepath.Dir(path)
 	cmd.Env = withoutEnv(os.Environ(), sessionEnv) // this session is no agent's
-	return cmd
+	return cmd, nil
 }
 
 func (m model) methodView() string {

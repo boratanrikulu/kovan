@@ -60,9 +60,11 @@ then sort what you find across the five layers — this is the judgment work:
 - Set the repo's defaults in ~/.kovan/projects/<repo>/config.yaml — worktree (prefix, base,
   branch_template), task.dir, account, domain, mode (the default task mode;
   e.g. analyze for a notes vault, write for a blog){{if .Account}} (this repo's account is {{.Account}}){{end}}.
-  Tripwire: setting account: requires the token file ~/.kovan/tokens/<acct> to
-  exist, or `kovan start` refuses to spawn — have the user run `claude setup-token`
-  and save it there (chmod 600).
+  Tripwire: setting account: requires that account to have a home (a Claude
+  config dir, ~/.claude included, or a CODEX_HOME), or `kovan start` refuses to
+  spawn. Start checks the home, not its login: run the first-run command
+  `kovan setup` prints for the home once (login, first-run setup, trust), or
+  the agent waits at those screens.
 - task.dir is just the leaf folder name: kovan scaffolds task docs durably under
   ~/.kovan/projects/<repo>/<task.dir>/<id>/, never committed to the repo.
 - Skills: sort each .claude/skills/<name>/ by scope — universal → global/skills/,

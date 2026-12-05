@@ -28,7 +28,7 @@ const (
 )
 
 // runnerSession builds the detached session that launches the agent, applying
-// the user's tmux options and the manifest's account token, and granting access
+// the user's tmux options and the manifest's account home and env, and granting access
 // to the agent's durable task-doc dir and its other workspaces. prompt is the
 // fresh-start opening prompt; it is ignored on the wake/resume path.
 // KOVAN_SESSION names the tab, so kovan commands the agent runs resolve it.
@@ -41,12 +41,14 @@ func runnerSession(m *session.Manifest, mode launchMode, prompt string) (runner.
 	if err != nil {
 		return runner.Session{}, err
 	}
-	tokenFile, err := accountTokenFile(global, m.Account)
-	if err != nil {
+	if err := checkAccount(global, m.Agent, m.Account); err != nil {
 		return runner.Session{}, err
 	}
 	notes, err := taskDocsFor(m)
 	if err != nil {
+		return runner.Session{}, err
+	}
+	if err := readyClaudeHome(global, d, m.Account); err != nil {
 		return runner.Session{}, err
 	}
 	stripClaudeLocalBlock(m)
@@ -64,7 +66,7 @@ func runnerSession(m *session.Manifest, mode launchMode, prompt string) (runner.
 		Name:  m.Tmux,
 		Title: fmt.Sprintf("%s: %s", m.ID, m.Title), // tmux window + terminal tab
 		Dir:   m.Worktree,
-		Cmd: authPrefix(global, d, m.Account, tokenFile) + d.Command(agent.Launch{
+		Cmd: authPrefix(global, d, m.Account) + d.Command(agent.Launch{
 			Bin:       agentBin(global, m.Agent),
 			Prompt:    prompt,
 			Dirs:      dirs,

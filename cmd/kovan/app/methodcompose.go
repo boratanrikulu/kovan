@@ -84,11 +84,11 @@ func composeMethod(home string, m *session.Manifest, d agent.Driver) (string, er
 
 // methodFiles lists the method files for m, @imports expanded, each once:
 // global, account, domain, the project layer of every repo it works in, then
-// its mode's method. A file the CLI already loads on its own (Claude Code's
-// ~/.claude/CLAUDE.md after `kovan method link`) is left out.
+// its mode's method. A file the CLI already loads on its own (the CLAUDE.md of
+// the agent's Claude config dir after `kovan method link`) is left out.
 func methodFiles(home string, m *session.Manifest, domain string, taskMode *mode.Mode, d agent.Driver) []string {
 	skip := map[string]bool{}
-	if mem := d.GlobalMemory(d.DefaultHome()); mem != "" {
+	if mem := d.GlobalMemory(homeOf(d, m.Account)); mem != "" {
 		for _, f := range method.ResolveImports([]string{mem}) {
 			skip[filepath.Clean(f.Path)] = true
 		}

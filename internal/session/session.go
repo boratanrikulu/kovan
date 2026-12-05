@@ -44,7 +44,7 @@ type Manifest struct {
 	Quick        bool              `yaml:"quick,omitempty"`    // a throwaway task: launched with its title as the goal, no task protocol
 	Tmux         string            `yaml:"tmux"`
 	Agent        string            `yaml:"agent"`
-	Account      string            `yaml:"account,omitempty"`    // kovan's account label, never the token
+	Account      string            `yaml:"account,omitempty"`    // kovan's account label
 	SessionID    string            `yaml:"session_id,omitempty"` // the agent CLI's session id; locates the transcript
 	Sessions     map[string]string `yaml:"sessions,omitempty"`   // the session id of each other agent CLI this tab ran under, so switching back resumes it
 	State        string            `yaml:"state"`                // working | needs-you | idle, kept live by the gate hook

@@ -27,48 +27,38 @@ func TestResolveAccount(t *testing.T) {
 	}
 }
 
-func TestAccountTokenFile(t *testing.T) {
-	dir := t.TempDir()
-	good := filepath.Join(dir, "personal")
-	if err := os.WriteFile(good, []byte("sk-token\n"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	loose := filepath.Join(dir, "loose")
-	if err := os.WriteFile(loose, []byte("sk-token\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
+func TestCheckAccount(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
 	global := &config.Global{Accounts: map[string]config.Account{
-		"personal": {TokenFile: good},
-		"loose":    {TokenFile: loose},
-		"gone":     {TokenFile: filepath.Join(dir, "absent")},
+		"personal": {Home: filepath.Join(os.Getenv("HOME"), ".claude")},
+		"company":  {Home: "/x/claude-company"},
+		"bare":     {},
+		"oa":       {Agent: agent.Codex},
 	}}
-
-	if path, err := accountTokenFile(global, ""); err != nil || path != "" {
-		t.Errorf("empty account = (%q, %v), want (\"\", nil)", path, err)
+	for _, ok := range []string{"", "personal", "company"} {
+		if err := checkAccount(global, agent.Claude, ok); err != nil {
+			t.Errorf("%q = %v", ok, err)
+		}
 	}
-	if path, err := accountTokenFile(global, "personal"); err != nil || path != good {
-		t.Errorf("personal = (%q, %v), want (%q, nil)", path, err, good)
+	for _, bad := range []string{"unknown", "bare", "oa"} {
+		if err := checkAccount(global, agent.Claude, bad); err == nil {
+			t.Errorf("%q should error", bad)
+		}
 	}
-	if _, err := accountTokenFile(global, "unknown"); err == nil {
-		t.Error("unknown account should error")
-	}
-	if _, err := accountTokenFile(global, "gone"); err == nil || !strings.Contains(err.Error(), "setup-token") {
-		t.Errorf("missing file error = %v, want one mentioning setup-token", err)
-	}
-	if _, err := accountTokenFile(global, "loose"); err == nil || !strings.Contains(err.Error(), "readable") {
-		t.Errorf("loose perms error = %v, want one about readability", err)
+	if err := checkAccount(global, agent.Codex, "oa"); err == nil || !strings.Contains(err.Error(), "needs a home") {
+		t.Errorf("codex account with no home = %v", err)
 	}
 }
 
 // launchLine is the start command runnerSession builds for a claude agent
-// under account (configured with env), with tokenFile as its token.
-func launchLine(account string, env map[string]string, tokenFile string, l agent.Launch) string {
+// under account (configured with env and home).
+func launchLine(account string, env map[string]string, home string, l agent.Launch) string {
 	global := &config.Global{Accounts: map[string]config.Account{}}
 	if account != "" {
-		global.Accounts[account] = config.Account{Agent: agent.Claude, Env: env}
+		global.Accounts[account] = config.Account{Agent: agent.Claude, Env: env, Home: home}
 	}
 	d := mustDriver(agent.Claude)
-	return authPrefix(global, d, account, tokenFile) + d.Command(l)
+	return authPrefix(global, d, account) + d.Command(l)
 }
 
 func TestLaunchCommand(t *testing.T) {
@@ -76,62 +66,48 @@ func TestLaunchCommand(t *testing.T) {
 	if got := launchLine("", nil, "", fresh); got != "claude --add-dir '/notes' --session-id 'sid' -- 'fix vfs'" {
 		t.Errorf("no account = %q", got)
 	}
-	got := launchLine("acct", nil, "/x/tok", fresh)
-	want := `CLAUDE_CODE_OAUTH_TOKEN="$(cat '/x/tok')" claude --add-dir '/notes' --session-id 'sid' -- 'fix vfs'`
+	got := launchLine("acct", nil, "/x/co", fresh)
+	want := unsetCreds + `CLAUDE_CONFIG_DIR='/x/co' claude --add-dir '/notes' --session-id 'sid' -- 'fix vfs'`
 	if got != want {
 		t.Errorf("with account = %q, want %q", got, want)
 	}
 	resume := agent.Launch{Bin: "claude", Dirs: []string{"/notes"}, SessionID: "sid", Resume: true}
-	if got := launchLine("acct", nil, "/x/tok", resume); !strings.HasSuffix(got, "claude --add-dir '/notes' --resume 'sid'") {
+	if got := launchLine("acct", nil, "/x/co", resume); !strings.HasSuffix(got, "claude --add-dir '/notes' --resume 'sid'") {
 		t.Errorf("resume = %q", got)
-	}
-	// The token value itself must never appear — only the path.
-	if strings.Contains(got, "sk-") {
-		t.Error("launch command leaked a token")
 	}
 }
 
 func TestRunnerSessionInjectsAccount(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("KOVAN_HOME", home)
-	tokenDir := filepath.Join(home, "tokens")
-	if err := os.MkdirAll(tokenDir, 0o700); err != nil {
-		t.Fatal(err)
-	}
-	tokenFile := filepath.Join(tokenDir, "personal")
-	if err := os.WriteFile(tokenFile, []byte("sk-secret\n"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	write := "accounts:\n  personal: {token_file: " + tokenFile + "}\n"
+	t.Setenv("HOME", t.TempDir())
+	chome := filepath.Join(t.TempDir(), "company")
+	write := "accounts:\n  company: {home: " + chome + "}\n"
 	if err := os.WriteFile(filepath.Join(home, "config.yaml"), []byte(write), 0o644); err != nil {
 		t.Fatal(err)
 	}
 
-	m := &session.Manifest{Tmux: "t", Worktree: "/wt", Agent: "claude", Title: "g", Account: "personal"}
+	m := &session.Manifest{Tmux: "t", Worktree: "/wt", Agent: "claude", Title: "g", Account: "company"}
 	sess, err := runnerSession(m, launchFresh, "fix vfs")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(sess.Cmd, `CLAUDE_CODE_OAUTH_TOKEN="$(cat `) || !strings.Contains(sess.Cmd, tokenFile) {
-		t.Errorf("cmd should read the token file at launch, got %q", sess.Cmd)
-	}
-	if strings.Contains(sess.Cmd, "sk-secret") {
-		t.Error("the token value leaked into the launch command")
+	if !strings.HasPrefix(sess.Cmd, unsetCreds+"CLAUDE_CONFIG_DIR='"+chome+"' ") {
+		t.Errorf("cmd should run on the account's home, got %q", sess.Cmd)
 	}
 
-	// No account → no token injection.
+	// No account → the CLI's own login, env untouched.
 	plain, err := runnerSession(&session.Manifest{Tmux: "t", Worktree: "/wt", Agent: "claude", Title: "g"}, launchFresh, "g")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if strings.Contains(plain.Cmd, "CLAUDE_CODE_OAUTH_TOKEN") {
-		t.Errorf("no account should inject no token env, got %q", plain.Cmd)
+	if strings.Contains(plain.Cmd, "CLAUDE_CODE_OAUTH_TOKEN") || strings.Contains(plain.Cmd, "CLAUDE_CONFIG_DIR") {
+		t.Errorf("no account should set no auth env, got %q", plain.Cmd)
 	}
 }
 
 // TestAccountPicks pins the system entry: it heads the picker and maps to the
-// empty account, which is what skips token injection so the agent inherits the
-// machine's login (and with it the account's entitlements).
+// empty account, which runs the agent on the CLI's own login.
 func TestAccountPicks(t *testing.T) {
 	if got := accountPicks(nil); got != nil {
 		t.Errorf("no configured accounts should hide the field, got %v", got)
@@ -159,27 +135,18 @@ func TestAccountPicks(t *testing.T) {
 }
 
 // TestLaunchCommandAccountEnv pins the per-account environment: entries are
-// sorted for a stable command and land ahead of the token, so an account whose
-// token lacks its plan's entitlements can pin the model that restores them.
+// sorted for a stable command, after the token unset.
 func TestLaunchCommandAccountEnv(t *testing.T) {
 	env := map[string]string{
 		"ZZ_LAST":                      "1",
 		"ANTHROPIC_DEFAULT_OPUS_MODEL": "claude-opus-5[1m]",
 	}
 	fresh := agent.Launch{Bin: "claude", Prompt: "fix vfs", Dirs: []string{"/notes"}, SessionID: "sid"}
-	got := launchLine("acct", env, "/x/tok", fresh)
-	want := `ANTHROPIC_DEFAULT_OPUS_MODEL='claude-opus-5[1m]' ZZ_LAST='1' ` +
-		`CLAUDE_CODE_OAUTH_TOKEN="$(cat '/x/tok')" claude --add-dir '/notes' --session-id 'sid' -- 'fix vfs'`
+	got := launchLine("acct", env, "/x/co", fresh)
+	want := unsetCreds + `ANTHROPIC_DEFAULT_OPUS_MODEL='claude-opus-5[1m]' CLAUDE_CONFIG_DIR='/x/co' ZZ_LAST='1' ` +
+		`claude --add-dir '/notes' --session-id 'sid' -- 'fix vfs'`
 	if got != want {
 		t.Errorf("account env =\n%q\nwant\n%q", got, want)
-	}
-	// Env without an account still applies; no token is injected.
-	solo := launchLine("acct", env, "", agent.Launch{Bin: "claude", Prompt: "g", Dirs: []string{"/notes"}, SessionID: "sid"})
-	if strings.Contains(solo, "CLAUDE_CODE_OAUTH_TOKEN") {
-		t.Errorf("no token file should inject no token env, got %q", solo)
-	}
-	if !strings.HasPrefix(solo, "ANTHROPIC_DEFAULT_OPUS_MODEL='claude-opus-5[1m]' ") {
-		t.Errorf("env prefix missing, got %q", solo)
 	}
 }
 
@@ -187,7 +154,7 @@ func TestLaunchCommandAccountEnv(t *testing.T) {
 // launches clean so it inherits the machine's login untouched.
 func TestAccountEnvLookup(t *testing.T) {
 	g := &config.Global{Accounts: map[string]config.Account{
-		"company": {TokenFile: "/x/tok", Env: map[string]string{"K": "v"}},
+		"company": {Home: "/x/co", Env: map[string]string{"K": "v"}},
 	}}
 	if got := accountEnv(g, "company"); got["K"] != "v" {
 		t.Errorf("company env = %v", got)

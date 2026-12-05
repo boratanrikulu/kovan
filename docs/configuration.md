@@ -81,7 +81,9 @@ grouped per file:
   that your file never mentions, one line each with what it does.
 - **check values** — values the loader rejects or the code silently ignores
   (a gate action that is not `ask`/`off`, an invalid pattern regexp, an
-  unknown palette color, an account without a valid token file).
+  unknown palette color, an account without a usable home),
+  and Claude accounts that would report the wrong org (see
+  [accounts](#accounts)).
 
 Report only; your files are never modified. Inside a repo it covers that
 repo's `~/.kovan/projects/<repo>/config.yaml` too, and flags a legacy
@@ -112,7 +114,7 @@ Both CLIs get the same method, gates and board. Where they differ:
 | gates | `ask`: Claude Code prompts you | `deny`: Codex can't ask from a hook; reply `kovan-allow` to let the command through once |
 | needs-you | the permission prompt notification | a pending approval (`PermissionRequest`) |
 | session id | kovan picks it at start | Codex picks it; kovan records it from the first hook |
-| accounts | a token file per account | a `CODEX_HOME` per account |
+| accounts | a `CLAUDE_CONFIG_DIR` per account (`~/.claude` counts) | a `CODEX_HOME` per account |
 | hooks | `~/.claude/settings.json` | `hooks.json` in each `CODEX_HOME`, trusted once in `/hooks` |
 | skills | `.claude/skills`, `~/.claude/skills` | `.agents/skills`, `~/.agents/skills` |
 
@@ -127,26 +129,78 @@ conversation is kept, so switching back resumes the old one.
 
 ## Accounts
 
-Run agents under different accounts on one machine, regardless of which one
-is logged in. An account belongs to one agent CLI (`agent:`, default
-`claude`); the pickers only offer the accounts of the agent's CLI.
+Run agents under different accounts on one machine, side by side. An account
+is a home of its agent CLI's own, logged in once, and belongs to one CLI
+(`agent:`, default `claude`); the pickers only offer the accounts of the
+agent's CLI.
 
 ```yaml
 accounts:
-  personal: { token_file: ~/.kovan/tokens/personal }
-  company:  { token_file: ~/.kovan/tokens/company }
+  personal: { home: ~/.claude }            # the login ~/.claude already has
+  company:  { home: ~/.claude-company }    # a config dir of its own
 default_account: personal
 ```
 
-Create each token with `claude setup-token`, save it to the file, `chmod
-600`. kovan never reads or stores the token itself: the launch command reads
-the file at exec time, so the value never appears in argv, logs, or the
-manifest. A missing or group/world-readable token file is a hard error that
-refuses to spawn.
+For Claude Code, `home` is the agent's `CLAUDE_CONFIG_DIR`, and `~/.claude`
+counts as one. Claude Code reports the org of the login saved in its config
+dir, so accounts on one dir all report the org logged in there, and anything
+that tells accounts apart by org (an org's telemetry or AI agent monitoring)
+can't; `kovan doctor` flags two accounts sharing a dir. A launch under an
+account first unsets the environment variables Claude Code would use ahead of
+the login (the provider switches such as `CLAUDE_CODE_USE_BEDROCK`,
+`ANTHROPIC_AUTH_TOKEN`, `ANTHROPIC_API_KEY`, `CLAUDE_CODE_OAUTH_TOKEN`,
+`ANTHROPIC_PROFILE`, `ANTHROPIC_FEDERATION_RULE_ID`; [SECURITY.md](../SECURITY.md)
+has the full list), and an inherited `CLAUDE_CONFIG_DIR` when the account's
+home is `~/.claude`. Configuration still wins over the login: an
+`apiKeyHelper` or a credential in a settings file's `env` (the linked
+`~/.claude/settings.json` reaches every account), and an active Anthropic
+profile.
 
-A Codex account is a home of its own instead of a token: `home` becomes the
-agent's `CODEX_HOME`, which holds its login, its sessions and its hooks. Log in
-once per home, then run `kovan setup` to install the hooks there:
+A new home needs one interactive run before agents use it:
+
+```sh
+kovan setup
+cd ~/.kovan && CLAUDE_CONFIG_DIR=~/.claude-company claude    # log in, then /exit
+```
+
+That run logs in with the account the home belongs to, goes through Claude
+Code's first-run setup, and trusts `~/.kovan`, where the task notes kovan
+passes with `--add-dir` live. `/exit` once it is done, without sending a
+prompt: a prompt there would carry `~/.kovan`'s contents to that account. `claude auth login` alone does only the first:
+an agent on the home then waits at the setup screens, and at a notes prompt
+whose answer holds for one session. A home also starts with no trusted
+repositories. Claude Code keeps that trust per git repository (a worktree uses
+its main checkout's), so the account's first agent in each repo asks: open it
+(`o` on the board) and accept, once per repo.
+
+`kovan setup` (and `kovan init`) makes the dir, or tightens an existing one,
+to mode 0700, and links `CLAUDE.md`, `settings.json`, `skills`, `agents`,
+`commands`, `plugins` and `projects` from `~/.claude` into it, so the account
+shares the method, the hooks, the plugins, the transcripts and the memory with
+`~/.claude`. A launch on the home makes the same links if setup hasn't run
+yet. The login and what the org sends down stay per dir: `.claude.json` (the
+login's email and org, user- and local-scope MCP servers, per-folder trust;
+`~/.claude.json` for the default dir), `remote-settings.json` and
+`policy-limits.json`, so add any MCP servers its agents need again. On Linux
+the login itself is `<home>/.credentials.json`; on macOS the Keychain keys it
+to the dir. kovan refuses a home that is relative, `/`, your home directory,
+inside `~/.claude`, or `~/.kovan` or inside it, under any spelling (a symlink
+or a change of case).
+
+A login ends at some point in a 3-day window that use doesn't push back
+(`claude auth status --text` shows it). Then its agents' requests fail, or
+move to another saved credential, such as an `ant` profile, billed to that
+credential's org. `kovan doctor` flags a login whose window closes within 10 days
+(Claude Code's own warning starts there too), `~/.claude`'s included, and the
+board shows the same when it starts; renew with `CLAUDE_CONFIG_DIR=<home>
+claude auth login` (plain `claude auth login` for `~/.claude`). Doctor also reads each dir's login and flags one with
+no login, two dirs logged in to one org (once an account has a home other than
+`~/.claude`, that login is compared too), and a link that is missing, points
+elsewhere or has become a file of its own.
+
+A Codex account's `home` is its `CODEX_HOME`, which holds its login, its
+sessions and its hooks. Log in once per home, then run `kovan setup` to
+install the hooks there:
 
 ```yaml
 accounts:
@@ -161,32 +215,26 @@ kovan setup
 ```
 
 Resolution order: `kovan start --account X` > the repo's `account:` >
-`default_account` > whatever account is logged in. A default that belongs to
-another CLI doesn't apply; the agent runs under its own CLI's login. The monitor's summarizers
-run under each agent's own account too, so summary cost lands on the right
-plan.
+`default_account` > none, the CLI's own login (**default (system)** in the
+pickers). A default that belongs to another CLI doesn't apply; the agent runs
+under its own CLI's login. The monitor's summarizers run under each agent's
+own account too, so summary cost lands on the right plan, and an account kovan
+can't run under gets no summary rather than one on another login.
 
-An injected token authenticates against its plan but arrives without the
-account's entitlements, so a feature your plan includes — the 1M context
-window on Max and Team, for one — can be missing inside an agent even though
-it works in a normal `claude` session. Two ways around it. Pick **default
-(system)** in the new-agent form or the board's edit modal (`c`) to inject no
-token at all: the agent inherits the machine's login and everything that comes
-with it, at the cost of billing to whichever account is logged in. Or give the
-account an `env` map, applied to that account's agents at launch:
+An account can also carry an `env` map, applied to its agents at launch after
+those unsets, for instance to pin a model (doctor flags a credential put
+there):
 
 ```yaml
 accounts:
   company:
-    token_file: ~/.kovan/tokens/company
+    home: ~/.claude-company
     env:
       ANTHROPIC_DEFAULT_OPUS_MODEL: claude-opus-5[1m]
 ```
 
-Pinning the model this way asks for the window directly instead of going
-through the picker that refuses it, and keeps the per-account billing. Note a
-pin holds until you change it: the agent stays on that exact model when a newer
-one ships.
+A pin holds until you change it: the agent stays on that exact model when a
+newer one ships.
 
 ## Gates
 

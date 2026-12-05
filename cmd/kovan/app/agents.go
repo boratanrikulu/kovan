@@ -55,30 +55,64 @@ func resolveAgentName(flag, repoDefault, globalDefault string) string {
 }
 
 // agentHome is the CLI's home for an account: the account's own home when it
-// sets one, else the CLI's default.
+// moves the CLI, else the CLI's default.
 func agentHome(global *config.Global, d agent.Driver, account string) string {
-	if acct, ok := global.Accounts[account]; ok && acct.Home != "" {
-		return acct.Home
+	if h := homeOverride(global, d, account); h != "" {
+		return h
 	}
 	return d.DefaultHome()
 }
 
+// homeOf is the CLI's home for an agent running under account. The config is
+// read only when an account could move it.
+func homeOf(d agent.Driver, account string) string {
+	if account != "" && d.HomeEnv() != "" {
+		if global, err := config.LoadGlobal(); err == nil {
+			return agentHome(global, d, account)
+		}
+	}
+	return d.DefaultHome()
+}
+
+// homeOverride is the home an account moves its CLI to, "" when it has none or
+// its home is for another CLI. A Claude home is also "" when checkClaudeHome
+// refuses it or it is ~/.claude itself: Claude Code keeps its login elsewhere
+// once CLAUDE_CONFIG_DIR is set, even to ~/.claude.
+func homeOverride(global *config.Global, d agent.Driver, account string) string {
+	acct, ok := global.Accounts[account]
+	if !ok || acct.Home == "" || d.HomeEnv() == "" || acctAgent(acct) != d.Name() {
+		return ""
+	}
+	if d.Name() == agent.Claude && (acct.Home == d.DefaultHome() || checkClaudeHome(acct.Home) != nil) {
+		return ""
+	}
+	return acct.Home
+}
+
 // authPrefix is the environment an agent launches with under account: the
-// account's extra env, its home when the CLI has a home env, and the token read
-// from tokenFile when the CLI takes one.
-func authPrefix(global *config.Global, d agent.Driver, account, tokenFile string) string {
+// account's extra env and its home when that moves the CLI. An account runs on
+// its home's login, so the credentials in kovan's own environment that would
+// win over it are unset first, and so is an inherited home when the account's
+// is the CLI's default. The account's own env comes after and still applies.
+func authPrefix(global *config.Global, d agent.Driver, account string) string {
 	env := map[string]string{}
 	for k, v := range accountEnv(global, account) {
 		env[k] = v
 	}
-	if acct, ok := global.Accounts[account]; ok && acct.Home != "" && d.HomeEnv() != "" {
-		env[d.HomeEnv()] = acct.Home
+	if h := homeOverride(global, d, account); h != "" {
+		env[d.HomeEnv()] = h
 	}
-	prefix := envPrefix(env)
-	if tokenFile != "" && d.TokenEnv() != "" {
-		prefix += d.TokenEnv() + "=" + tokenReadExpr(tokenFile) + " "
+	var unset []string
+	if acct, ok := global.Accounts[account]; ok && acctAgent(acct) == d.Name() {
+		unset = append(unset, d.CredentialEnv()...)
+		if d.HomeEnv() != "" && homeOverride(global, d, account) == "" {
+			unset = append(unset, d.HomeEnv())
+		}
 	}
-	return prefix
+	if len(unset) == 0 {
+		return envPrefix(env)
+	}
+	return "unset " + strings.Join(unset, " ") + "; " + envPrefix(env)
 }
 
 // installed reports whether an agent CLI's binary can be run.

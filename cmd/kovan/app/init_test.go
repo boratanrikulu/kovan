@@ -167,25 +167,24 @@ func TestRunInitInjectsAccount(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("KOVAN_HOME", home)
 	t.Setenv("HOME", t.TempDir())
+	fakeClaudeAuth(t)
+	t.Setenv("CLAUDE_CODE_OAUTH_TOKEN", "inherited")
 	initRepo(t)
 
-	// A fake agent that records its args and the token env it received.
+	// A fake agent that records its args and the auth env it received.
 	fake := filepath.Join(t.TempDir(), "claude")
 	record := filepath.Join(t.TempDir(), "record")
-	script := "#!/usr/bin/env bash\necho \"token=$CLAUDE_CODE_OAUTH_TOKEN\" > " + record + "\nfor a in \"$@\"; do echo \"$a\" >> " + record + "; done\n"
+	script := "#!/usr/bin/env bash\necho \"dir=$CLAUDE_CONFIG_DIR token=${CLAUDE_CODE_OAUTH_TOKEN-unset}\" > " + record + "\nfor a in \"$@\"; do echo \"$a\" >> " + record + "; done\n"
 	if err := os.WriteFile(fake, []byte(script), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	tokenFile := filepath.Join(home, "tokens-personal")
-	if err := os.WriteFile(tokenFile, []byte("sk-secret\n"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	cfg := "agent: " + fake + "\naccounts:\n  personal: {token_file: " + tokenFile + "}\n"
+	chome := filepath.Join(t.TempDir(), "company")
+	cfg := "agent: " + fake + "\naccounts:\n  company: {home: " + chome + "}\n"
 	if err := os.WriteFile(filepath.Join(home, "config.yaml"), []byte(cfg), 0o644); err != nil {
 		t.Fatal(err)
 	}
 
-	if err := runInit("", "personal"); err != nil {
+	if err := runInit("", "company"); err != nil {
 		t.Fatal(err)
 	}
 	got, err := os.ReadFile(record)
@@ -193,12 +192,8 @@ func TestRunInitInjectsAccount(t *testing.T) {
 		t.Fatal(err)
 	}
 	out := string(got)
-	if !strings.Contains(out, "token=sk-secret") {
-		t.Errorf("agent did not receive the account token:\n%s", out)
-	}
-	// The token reaches the agent through the env only, never as an argument.
-	if strings.Contains(strings.SplitN(out, "\n", 2)[1], "sk-secret") {
-		t.Errorf("token value leaked into argv:\n%s", out)
+	if !strings.Contains(out, "dir="+chome+" token=unset") {
+		t.Errorf("agent did not run on the account's home:\n%s", out)
 	}
 	for _, want := range []string{"--add-dir", "follow it"} {
 		if !strings.Contains(out, want) {
@@ -207,7 +202,7 @@ func TestRunInitInjectsAccount(t *testing.T) {
 	}
 }
 
-func TestRunInitBadTokenFileDoesNotLaunch(t *testing.T) {
+func TestRunInitBadAccountDoesNotLaunch(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("KOVAN_HOME", home)
 	t.Setenv("HOME", t.TempDir())
@@ -219,24 +214,24 @@ func TestRunInitBadTokenFileDoesNotLaunch(t *testing.T) {
 	if err := os.WriteFile(fake, []byte(script), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	cfg := "agent: " + fake + "\naccounts:\n  personal: {token_file: " + filepath.Join(home, "absent") + "}\n"
+	cfg := "agent: " + fake + "\naccounts:\n  personal: {}\n"
 	if err := os.WriteFile(filepath.Join(home, "config.yaml"), []byte(cfg), 0o644); err != nil {
 		t.Fatal(err)
 	}
 
 	err := runInit("", "personal")
-	if err == nil || !strings.Contains(err.Error(), "setup-token") {
-		t.Fatalf("err = %v, want a missing-token-file error", err)
+	if err == nil || !strings.Contains(err.Error(), "needs a home") {
+		t.Fatalf("err = %v, want a missing-home error", err)
 	}
 	if _, serr := os.Stat(record); !os.IsNotExist(serr) {
-		t.Error("agent was launched despite the bad token file")
+		t.Error("agent was launched for an account it can't run under")
 	}
 }
 
 func TestInitLaunch(t *testing.T) {
-	cmd := initLaunch(`CLAUDE_CODE_OAUTH_TOKEN="$(cat '/x/tok')" `, "claude --add-dir '/notes' -- 'go'")
+	cmd := initLaunch(unsetCreds+"CLAUDE_CONFIG_DIR='/x/co' ", "claude --add-dir '/notes' -- 'go'")
 	script := cmd.Args[len(cmd.Args)-1]
-	want := `CLAUDE_CODE_OAUTH_TOKEN="$(cat '/x/tok')" exec claude --add-dir '/notes' -- 'go'`
+	want := unsetCreds + "CLAUDE_CONFIG_DIR='/x/co' exec claude --add-dir '/notes' -- 'go'"
 	if filepath.Base(cmd.Path) != "sh" || script != want {
 		t.Errorf("launch = %q, want %q via sh", script, want)
 	}
@@ -258,7 +253,7 @@ func TestWriteOnboardPrompt(t *testing.T) {
 
 // TestRunInitCodexIgnoresClaudeDefault: the default account belongs to
 // claude, so a codex onboarding runs under codex's own login instead of
-// demanding claude's token file.
+// demanding a home for that claude account.
 func TestRunInitCodexIgnoresClaudeDefault(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("KOVAN_HOME", home)
@@ -269,7 +264,7 @@ func TestRunInitCodexIgnoresClaudeDefault(t *testing.T) {
 	if err := os.WriteFile(fake, []byte("#!/bin/sh\necho ran > "+record+"\n"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	cfg := "agent: " + fake + "\naccounts:\n  personal: {token_file: " + filepath.Join(home, "absent") + "}\ndefault_account: personal\n"
+	cfg := "agent: " + fake + "\naccounts:\n  personal: {}\ndefault_account: personal\n"
 	if err := os.WriteFile(filepath.Join(home, "config.yaml"), []byte(cfg), 0o644); err != nil {
 		t.Fatal(err)
 	}

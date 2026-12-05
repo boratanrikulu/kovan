@@ -71,9 +71,9 @@ func stale(s agentSummary, ok bool, force bool) bool {
 }
 
 // summarizeScript builds the shell command that runs the summarizer under the
-// agent's account: prefix carries the account's environment (a token is read
-// at exec time, never in argv or logs), the instruction is the prompt, and the
-// conversation digest is piped on stdin by the caller.
+// agent's account: prefix carries the account's environment and home, the
+// instruction is the prompt, and the conversation digest is piped on stdin by
+// the caller.
 func summarizeScript(prefix string, d agent.Driver, bin, model, instruction, method string) string {
 	return prefix + d.OneShot(bin, model, instruction, method)
 }
@@ -95,6 +95,9 @@ func summaryMethod(tmux string) string {
 // of its own CLI under its own account. Concurrency is capped.
 func summarizeCmd(global *config.Global, row boardRow) tea.Cmd {
 	return func() tea.Msg {
+		if err := checkAccount(global, row.Agent, row.Account); err != nil {
+			return summaryMsg{tmux: row.Tmux, err: true, text: "no summary: " + err.Error(), state: row.State}
+		}
 		input, ok := summaryInput(row)
 		if !ok {
 			return summaryMsg{tmux: row.Tmux, err: true, text: "no conversation yet", state: row.State}
@@ -117,18 +120,19 @@ func summarizeCmd(global *config.Global, row boardRow) tea.Cmd {
 
 // runOneShot runs the agent's own CLI once under its account, in its worktree
 // and with its composed method, so the answer is read with the context the
-// agent has. The token, when the account has a good one, is read at exec time
-// (never in argv or logs); a bad one falls back to the CLI's own login rather
-// than failing. KOVAN_MONITOR makes the gate hook a no-op for this helper: the
+// agent has. An account it can't run under fails the run, rather than running
+// it on another login. KOVAN_MONITOR makes the gate hook a no-op for this helper: the
 // hook resolves agents by cwd, and without the guard its Stop → idle would
 // rewrite the agent's state.
 func runOneShot(global *config.Global, agentName, account, tmux, worktree, instruction, input string) (string, error) {
 	d := mustDriver(agentName)
-	tokenFile, err := accountTokenFile(global, account)
-	if err != nil {
-		tokenFile = ""
+	if err := checkAccount(global, agentName, account); err != nil {
+		return "", err
 	}
-	script := summarizeScript(authPrefix(global, d, account, tokenFile), d,
+	if err := readyClaudeHome(global, d, account); err != nil {
+		return "", err
+	}
+	script := summarizeScript(authPrefix(global, d, account), d,
 		agentBin(global, agentName), monitorModel(global, d), instruction, summaryMethod(tmux))
 	cmd := exec.Command("sh", "-c", script)
 	cmd.Stdin = strings.NewReader(input)

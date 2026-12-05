@@ -54,9 +54,9 @@ func (codex) OneShot(bin, model, instruction, method string) string {
 	return cmd + codexMethod(method) + " " + Quote(instruction)
 }
 
-func (codex) PresetID() bool   { return false }
-func (codex) TokenEnv() string { return "" }
-func (codex) HomeEnv() string  { return "CODEX_HOME" }
+func (codex) PresetID() bool          { return false }
+func (codex) CredentialEnv() []string { return nil }
+func (codex) HomeEnv() string         { return "CODEX_HOME" }
 
 func (codex) DefaultHome() string {
 	if h := os.Getenv("CODEX_HOME"); h != "" {

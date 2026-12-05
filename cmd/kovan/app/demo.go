@@ -24,7 +24,7 @@ func defaultDemoRoot() string {
 
 var demoCmd = &cobra.Command{
 	Use:   "demo",
-	Short: "Seed a throwaway board and open it (no account, no tokens)",
+	Short: "Seed a throwaway board and open it (no account, no login)",
 	Long: `Build a self-contained demo world and open the cockpit on it: fake agents
 across seven tiny repos, each with a worktree, a manifest and a tmux session.
 

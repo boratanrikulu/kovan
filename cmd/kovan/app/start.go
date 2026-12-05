@@ -220,8 +220,8 @@ func scaffoldAgent(repoRoot, id, title string, o startOpts) (spec *agentSpec, er
 		return nil, err
 	}
 
-	// Resolve and validate the account before creating anything, so a missing
-	// token file fails fast without spawning a worktree.
+	// Resolve and validate the account before creating anything, so an account
+	// with no usable home fails fast without spawning a worktree.
 	agentName := resolveAgentName(o.Agent, repoCfg.Agent, global.Agent)
 	d, err := driverOf(agentName)
 	if err != nil {
@@ -230,7 +230,7 @@ func scaffoldAgent(repoRoot, id, title string, o startOpts) (spec *agentSpec, er
 	if account, err = accountFor(global, d, account, repoCfg.Account); err != nil {
 		return nil, err
 	}
-	if _, err := accountTokenFile(global, account); err != nil {
+	if err := checkAccount(global, agentName, account); err != nil {
 		return nil, err
 	}
 

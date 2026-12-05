@@ -3,6 +3,7 @@ package app
 import (
 	"fmt"
 	"os"
+	"path/filepath"
 	"sort"
 	"strings"
 
@@ -10,14 +11,12 @@ import (
 	"github.com/boratanrikulu/kovan/internal/config"
 )
 
-// systemAccount is the picker entry for injecting no token at all: the agent
-// runs under whatever account the machine is logged into. An injected token
-// authenticates but carries none of the account's entitlements, so an agent
-// that wants them (1M context on Max/Team) has to take the login this way.
+// systemAccount is the picker entry for no account at all: the agent runs on
+// the CLI's own login (~/.claude for Claude Code).
 const systemAccount = "default (system)"
 
 // accountValue maps a picker entry to the name stored in the manifest. The
-// system entry stores "", which is what skips token injection.
+// system entry stores "", the CLI's own login.
 func accountValue(pick string) string {
 	if pick == systemAccount {
 		return ""
@@ -71,48 +70,101 @@ func accountFor(global *config.Global, d agent.Driver, explicit, repoDefault str
 	return "", nil
 }
 
-// accountTokenFile resolves an account name to its validated token-file path. An
-// empty account yields "" (the logged-in account, no token injected). It checks
-// the file exists and is not group/world-readable, but never reads the token —
-// the launch command cats it at runtime, so the token stays out of kovan.
-func accountTokenFile(global *config.Global, account string) (string, error) {
+// checkAccount reports whether an agent of CLI agentName can run under
+// account: "" is the CLI's own login; a configured account must be that CLI's
+// and needs a home, which runs on the login saved there.
+func checkAccount(global *config.Global, agentName, account string) error {
 	if account == "" {
-		return "", nil
+		return nil
 	}
 	acct, ok := global.Accounts[account]
 	if !ok {
-		return "", fmt.Errorf("account %q: not configured in ~/.kovan/config.yaml", account)
+		return fmt.Errorf("account %q: not configured in ~/.kovan/config.yaml", account)
 	}
-	if acctAgent(acct) != agent.Claude {
-		// Only claude takes a token; the other CLIs log in once per home.
-		if acct.Home == "" {
-			return "", fmt.Errorf("account %q: a %s account needs a home (its own %s dir) in ~/.kovan/config.yaml", account, acct.Agent, acct.Agent)
+	if d := mustDriver(agentName); acctAgent(acct) != d.Name() {
+		return fmt.Errorf("account %q is a %s account; this agent runs %s", account, acctAgent(acct), d.Name())
+	}
+	if acct.Home == "" {
+		return fmt.Errorf("account %q: needs a home (its own %s dir, logged in once; ~/.claude counts for claude) in ~/.kovan/config.yaml", account, acctAgent(acct))
+	}
+	if acctAgent(acct) == agent.Claude {
+		if err := checkClaudeHome(acct.Home); err != nil {
+			return fmt.Errorf("account %q: %w", account, err)
 		}
-		return "", nil
 	}
-	info, err := os.Stat(acct.TokenFile)
-	if os.IsNotExist(err) {
-		return "", fmt.Errorf("account %q: token file not found at %s; run 'claude setup-token' and save it there", account, acct.TokenFile)
+	return nil
+}
+
+// checkClaudeHome refuses a Claude config dir that would put a login where it
+// does harm: a relative one lands inside every worktree an agent runs in, and
+// $HOME itself would rewrite the default login's ~/.claude.json.
+func checkClaudeHome(home string) error {
+	if home == "" {
+		return nil
 	}
+	if !filepath.IsAbs(home) {
+		return fmt.Errorf("home %q is not an absolute path; Claude Code would make it inside each worktree", home)
+	}
+	if home == "/" {
+		return fmt.Errorf("home %q is the filesystem root", home)
+	}
+	real := realPath(linkTarget(home))
+	if h, err := os.UserHomeDir(); err == nil {
+		if sameDir(home, h) {
+			return fmt.Errorf("home %q is your home directory; Claude Code would overwrite the default login's ~/.claude.json", home)
+		}
+		if claude := filepath.Join(h, ".claude"); home != claude && (under(home, claude) || under(real, claude)) {
+			return fmt.Errorf("home %q is ~/.claude or inside it, which it links from", home)
+		}
+	}
+	if kh, err := config.Dir(); err == nil && (under(home, kh) || under(real, kh)) {
+		return fmt.Errorf("home %q is kovan's home %s or inside it; keep a login out of it", home, kh)
+	}
+	return nil
+}
+
+// realPath is path with every link in its existing part followed.
+func realPath(path string) string {
+	rest := ""
+	for p := path; ; p = filepath.Dir(p) {
+		if r, err := filepath.EvalSymlinks(p); err == nil {
+			return filepath.Join(r, rest)
+		}
+		if p == filepath.Dir(p) {
+			return path
+		}
+		rest = filepath.Join(filepath.Base(p), rest)
+	}
+}
+
+// sameDir reports whether a and b name one directory, under any spelling.
+func sameDir(a, b string) bool {
+	if a == filepath.Clean(b) {
+		return true
+	}
+	ai, err := os.Stat(a)
 	if err != nil {
-		return "", fmt.Errorf("account %q: %w", account, err)
+		return false
 	}
-	if info.Mode().Perm()&0o077 != 0 {
-		return "", fmt.Errorf("account %q: token file %s is group/world-readable; chmod 600 it", account, acct.TokenFile)
-	}
-	return acct.TokenFile, nil
+	bi, err := os.Stat(b)
+	return err == nil && os.SameFile(ai, bi)
 }
 
-// tokenReadExpr is the shell expression that reads a token file at launch. Only
-// the path appears in argv; the token value never does.
-func tokenReadExpr(tokenFile string) string {
-	return `"$(cat ` + shellQuote(tokenFile) + `)"`
+// under reports whether path is dir or sits below it, under any spelling of
+// either: a symlinked or case-changed name of a parent counts.
+func under(path, dir string) bool {
+	for p := path; ; p = filepath.Dir(p) {
+		if sameDir(p, dir) {
+			return true
+		}
+		if p == filepath.Dir(p) {
+			return false
+		}
+	}
 }
 
-// accountEnv is the extra environment an account's agents launch with. An
-// injected token authenticates but carries none of the account's entitlements,
-// so this is where a config compensates — pinning the Opus model with a [1m]
-// suffix, for instance, to reach the extended context window the picker refuses.
+// accountEnv is the extra environment an account's agents launch with, such
+// as a pinned model.
 func accountEnv(global *config.Global, account string) map[string]string {
 	if account == "" {
 		return nil

@@ -333,7 +333,22 @@ func newModel() (model, error) {
 }
 
 func (m model) Init() tea.Cmd {
-	return tea.Batch(m.refresh(), tick(), tea.SetWindowTitle(windowTitle))
+	return tea.Batch(m.refresh(), tick(), tea.SetWindowTitle(windowTitle), checkLogins())
+}
+
+// loginsMsg carries the warning for account logins about to end ("" for none).
+type loginsMsg struct{ warn string }
+
+// checkLogins reads the account logins once, as the board starts: an agent
+// on a login that has ended stops making requests until it is renewed.
+func checkLogins() tea.Cmd {
+	return func() tea.Msg {
+		g, err := config.LoadGlobal()
+		if err != nil {
+			return loginsMsg{}
+		}
+		return loginsMsg{warn: strings.Join(endingLogins(g, time.Now()), "; ")}
+	}
 }
 
 func tick() tea.Cmd {
@@ -384,6 +399,11 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		cmds := append([]tea.Cmd{m.refresh(), tick()}, m.summariesForTick()...)
 		return m, tea.Batch(cmds...)
+	case loginsMsg:
+		if msg.warn != "" {
+			m.setErrMsg(msg.warn)
+		}
+		return m, nil
 	case summaryMsg:
 		if m.monitor == nil {
 			m.monitor = map[string]agentSummary{}

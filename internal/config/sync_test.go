@@ -108,13 +108,13 @@ func TestSyncStaleCommentKeptWhenDeclined(t *testing.T) {
 func TestSyncAccountsBlockSplicedVerbatim(t *testing.T) {
 	in := `accounts:
   personal:
-    token_file: ~/.kovan/tokens/personal
+    home: ~/.claude
   company:
-    token_file: ~/.kovan/tokens/company
+    home: ~/.claude-company
 default_account: personal
 `
 	got := string(SyncGlobal([]byte(in), nil))
-	if !strings.Contains(got, "  company:\n    token_file: ~/.kovan/tokens/company\n") {
+	if !strings.Contains(got, "  company:\n    home: ~/.claude-company\n") {
 		t.Errorf("accounts entries lost:\n%s", got)
 	}
 	if !strings.Contains(got, "default_account: personal\n") {
@@ -163,7 +163,7 @@ gates:
   push: ask
 accounts:
   personal:
-    token_file: ~/.kovan/tokens/personal
+    home: ~/.claude
 `
 	once := SyncGlobal([]byte(in), map[string]bool{})
 	twice := SyncGlobal(once, map[string]bool{})
@@ -224,12 +224,12 @@ func TestSyncDeadContainerKeptOnce(t *testing.T) {
 func TestSyncTrailingUserNoteTravels(t *testing.T) {
 	in := `accounts:
   personal:
-    token_file: ~/.kovan/tokens/personal
+    home: ~/.claude
 # default_account left unset: the logged-in account is used.
 # only company repos need a token file.
 `
 	got := string(SyncGlobal([]byte(in), nil))
-	want := "    token_file: ~/.kovan/tokens/personal\n# default_account left unset: the logged-in account is used.\n# only company repos need a token file.\n"
+	want := "    home: ~/.claude\n# default_account left unset: the logged-in account is used.\n# only company repos need a token file.\n"
 	if !strings.Contains(got, want) {
 		t.Errorf("trailing note lost or detached:\n%s", got)
 	}

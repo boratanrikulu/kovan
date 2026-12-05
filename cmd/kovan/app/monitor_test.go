@@ -15,18 +15,15 @@ import (
 
 func TestSummarizeScript(t *testing.T) {
 	d := mustDriver(agent.Claude)
-	withTok := summarizeScript(`CLAUDE_CODE_OAUTH_TOKEN="$(cat '/tok/company')" `, d, "claude", "opus", "INSTRUCT", "")
-	for _, want := range []string{`CLAUDE_CODE_OAUTH_TOKEN="$(cat '/tok/company')"`, "claude", "--model 'opus'", "-p 'INSTRUCT'"} {
-		if !strings.Contains(withTok, want) {
-			t.Errorf("script missing %q:\n%s", want, withTok)
+	withAcct := summarizeScript(unsetCreds+"CLAUDE_CONFIG_DIR='/x/co' ", d, "claude", "opus", "INSTRUCT", "")
+	for _, want := range []string{"CLAUDE_CONFIG_DIR='/x/co'", "claude", "--model 'opus'", "-p 'INSTRUCT'"} {
+		if !strings.Contains(withAcct, want) {
+			t.Errorf("script missing %q:\n%s", want, withAcct)
 		}
 	}
-	noTok := summarizeScript("", d, "claude", "opus", "INSTRUCT", "")
-	if strings.Contains(noTok, "CLAUDE_CODE_OAUTH_TOKEN") {
-		t.Errorf("no-token script should not inject a token: %s", noTok)
-	}
-	if noTok != "claude --model 'opus' -p 'INSTRUCT'" {
-		t.Errorf("no-token script = %q", noTok)
+	plain := summarizeScript("", d, "claude", "opus", "INSTRUCT", "")
+	if plain != "claude --model 'opus' -p 'INSTRUCT'" {
+		t.Errorf("no-account script = %q", plain)
 	}
 }
 
@@ -298,16 +295,16 @@ func TestWrapJoin(t *testing.T) {
 }
 
 // TestSummarizeScriptAccountEnv: the summarizer runs under the agent's account,
-// so it launches with that account's env too — otherwise a pin that the agents
-// rely on would silently not apply to their summaries.
+// so it launches with that account's env and home too; otherwise a pin the
+// agents rely on would silently not apply to their summaries.
 func TestSummarizeScriptAccountEnv(t *testing.T) {
 	global := &config.Global{Accounts: map[string]config.Account{
-		"company": {Agent: agent.Claude, Env: map[string]string{"ANTHROPIC_DEFAULT_OPUS_MODEL": "claude-opus-5[1m]"}},
+		"company": {Agent: agent.Claude, Home: "/x/co", Env: map[string]string{"ANTHROPIC_DEFAULT_OPUS_MODEL": "claude-opus-5[1m]"}},
 	}}
 	d := mustDriver(agent.Claude)
-	got := summarizeScript(authPrefix(global, d, "company", "/tok/company"), d, "claude", "opus", "INSTRUCT", "")
-	want := `ANTHROPIC_DEFAULT_OPUS_MODEL='claude-opus-5[1m]' ` +
-		`CLAUDE_CODE_OAUTH_TOKEN="$(cat '/tok/company')" claude --model 'opus' -p 'INSTRUCT'`
+	got := summarizeScript(authPrefix(global, d, "company"), d, "claude", "opus", "INSTRUCT", "")
+	want := unsetCreds + `ANTHROPIC_DEFAULT_OPUS_MODEL='claude-opus-5[1m]' CLAUDE_CONFIG_DIR='/x/co' ` +
+		`claude --model 'opus' -p 'INSTRUCT'`
 	if got != want {
 		t.Errorf("summarizer script =\n%q\nwant\n%q", got, want)
 	}

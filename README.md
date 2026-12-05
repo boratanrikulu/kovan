@@ -113,7 +113,7 @@ do.
 
 ## demo in 60 seconds
 
-No tokens, no agents, no account. One command seeds a fake fleet and
+No login, no agents, no account. One command seeds a fake fleet and
 opens the board on it:
 
 ```sh
@@ -154,9 +154,8 @@ steer, detach again.
 - **isolated by construction.** each agent in its own worktree and its own
   plain tmux session you can always attach to yourself. remove the agent,
   keep the branch and the notes.
-- **accounts side by side.** personal-plan agents next to company ones; the
-  right OAuth token injected per session, never through argv, logs, or the
-  manifest.
+- **accounts side by side.** personal-plan agents next to company ones, each
+  on its own login and config dir, so each reports its own org.
 
 ![every agent, one page](docs/img/monitor.png)
 
@@ -165,7 +164,7 @@ steer, detach again.
 - [getting started](docs/getting-started.md) — install to daily loop
 - [configuration](docs/configuration.md) — every knob: gates, accounts, modes, apps
 - [design](docs/design.md) — the two pillars, the delegation loop, why hooks
-- [security](SECURITY.md) — token handling, what the hooks touch
+- [security](SECURITY.md) — logins, what the hooks touch
 - [contributing](CONTRIBUTING.md)
 
 ## status

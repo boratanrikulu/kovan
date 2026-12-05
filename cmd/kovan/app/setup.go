@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 
@@ -45,42 +46,37 @@ var setupSettings string
 
 var setupCmd = &cobra.Command{
 	Use:   "setup",
-	Short: "Install kovan's hooks into each agent CLI (run once per machine)",
+	Short: "Install kovan's hooks into each agent CLI and make Claude account homes (once per machine)",
 	Long: `Install the global hooks that keep the board live: as an agent runs, its
 state and mode are written to its manifest, and the gates check its tool calls.
 Claude Code's hooks go into ~/.claude/settings.json; Codex's into hooks.json in
-~/.codex and in every Codex account's home. Idempotent and safe: it backs up
-each file and preserves everything else.`,
+~/.codex and in every Codex account's home. A Claude account with a home of its
+own gets that dir made, with links to ~/.claude's CLAUDE.md, settings.json,
+skills, agents, commands, plugins and projects, and, if it has no login yet,
+the command for its first run (login, Claude Code's first-run setup, trust for
+the task notes). Idempotent and safe: it backs up each file and preserves
+everything else.`,
 	Args: cobra.NoArgs,
 	RunE: func(cmd *cobra.Command, args []string) error {
 		global, err := config.LoadGlobal()
 		if err != nil {
 			return err
 		}
-		targets := hookTargets(global)
-		if setupSettings != "" {
-			targets[0].path = setupSettings
-		}
-		for _, t := range targets {
-			added, err := installHooks(t.path, t.d)
-			if err != nil {
-				return err
-			}
+		return installAllHooks(global, setupSettings, func(t hookTarget, added []string) {
 			if len(added) == 0 {
 				fmt.Printf("%s: kovan hooks already installed in %s.\n", t.d.Name(), t.path)
-				continue
+				return
 			}
 			fmt.Printf("%s: wired kovan hooks into %s (%d events).\n", t.d.Name(), t.path, len(added))
 			if t.d.Name() == agent.Codex {
 				fmt.Println("  Codex runs a new hook only once you trust it: open codex with this home and approve kovan's hook in /hooks.")
 			}
-		}
-		return nil
+		})
 	},
 }
 
 func init() {
-	setupCmd.Flags().StringVar(&setupSettings, "settings", "", "Claude Code settings.json path (default ~/.claude/settings.json)")
+	setupCmd.Flags().StringVar(&setupSettings, "settings", "", "Claude Code settings.json path (default ~/.claude/settings.json); skips Claude account homes")
 }
 
 // hookTarget is one hooks file kovan installs into.
@@ -90,11 +86,15 @@ type hookTarget struct {
 }
 
 // hookTargets lists every hooks file kovan installs into: Claude Code's
-// settings first, always; then each other CLI that is installed or has an
-// account, in its default home and in every home an account gives it.
+// settings first, always, then those of every Claude account's home; then each
+// other CLI that is installed or has an account, in its default home and in
+// every home an account gives it.
 func hookTargets(global *config.Global) []hookTarget {
 	claude := mustDriver(agent.Claude)
 	targets := []hookTarget{{claude, claude.HooksFile(claude.DefaultHome())}}
+	for _, h := range claudeHomes(global) {
+		targets = append(targets, hookTarget{claude, claude.HooksFile(h)})
+	}
 	for _, name := range agent.Names() {
 		d := mustDriver(name)
 		if name == agent.Claude || d.HomeEnv() == "" {
@@ -117,6 +117,38 @@ func hookTargets(global *config.Global) []hookTarget {
 	return targets
 }
 
+// installAllHooks installs kovan's hooks in every file hookTargets lists, and
+// readies each Claude account's home in between: after ~/.claude's hooks, so a
+// fresh machine has a settings.json to link to, and before the home's own
+// target, so that target is the link and not a file of its own. With settings
+// set, that file stands in for ~/.claude/settings.json and the account homes,
+// which link the real one, are left alone. report gets each target with the
+// events it added.
+func installAllHooks(global *config.Global, settings string, report func(hookTarget, []string)) error {
+	targets := hookTargets(global)
+	if settings != "" {
+		targets[0].path = settings
+		targets = slices.DeleteFunc(targets, func(t hookTarget) bool {
+			return t.d.Name() == agent.Claude && t.path != settings
+		})
+	}
+	var failed map[string]bool
+	for i, t := range targets {
+		if failed[filepath.Dir(t.path)] {
+			continue
+		}
+		added, err := installHooks(t.path, t.d)
+		if err != nil {
+			return err
+		}
+		report(t, added)
+		if i == 0 && settings == "" {
+			failed = setupClaudeHomes(global)
+		}
+	}
+	return nil
+}
+
 func sortedKeys(m map[string]bool) []string {
 	out := make([]string, 0, len(m))
 	for k := range m {
@@ -135,6 +167,7 @@ func installHooks(path string, d agent.Driver) ([]string, error) {
 	if err != nil {
 		return nil, err
 	}
+	path = linkTarget(path)
 
 	root := map[string]any{}
 	existed := false
@@ -249,12 +282,48 @@ func gateGroup(command string) map[string]any {
 	}
 }
 
+// linkTarget is the file a settings path stands for: the path itself, or the
+// file at the end of its symlinks, even when that file is not there yet. A
+// Claude account's home links its settings.json to ~/.claude's, and a write
+// through the rename in writeSettings would replace the link with a file of
+// its own.
+func linkTarget(path string) string {
+	if real, err := filepath.EvalSymlinks(path); err == nil {
+		return real
+	}
+	for range 40 { // a bound past any real chain
+		target, err := os.Readlink(path)
+		if err != nil {
+			break
+		}
+		if !filepath.IsAbs(target) {
+			dir := filepath.Dir(path)
+			if real, err := filepath.EvalSymlinks(dir); err == nil {
+				dir = real
+			}
+			target = filepath.Join(dir, target)
+		}
+		path = target
+	}
+	return path
+}
+
+// backup copies path to path.bak with the same mode, so a private settings
+// file doesn't leave a readable copy.
 func backup(path string) error {
+	info, err := os.Stat(path)
+	if err != nil {
+		return err
+	}
 	data, err := os.ReadFile(path)
 	if err != nil {
 		return err
 	}
-	return os.WriteFile(path+".bak", data, 0o644)
+	// A fresh file, so an old .bak's mode or link doesn't carry over.
+	if err := os.Remove(path + ".bak"); err != nil && !os.IsNotExist(err) {
+		return err
+	}
+	return os.WriteFile(path+".bak", data, info.Mode().Perm())
 }
 
 func writeSettings(path string, v any) error {

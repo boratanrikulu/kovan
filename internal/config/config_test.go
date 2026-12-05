@@ -141,7 +141,7 @@ func TestLoadGlobalAccounts(t *testing.T) {
 	t.Setenv("KOVAN_HOME", home)
 	t.Setenv("HOME", home)
 	write(t, filepath.Join(home, "config.yaml"),
-		"accounts:\n  personal: {token_file: ~/.kovan/tokens/personal}\n  company: {token_file: /etc/company}\ndefault_account: personal\n")
+		"accounts:\n  personal: {home: ~/.claude-personal/}\n  company: {home: /etc/company}\ndefault_account: personal\n")
 
 	g, err := LoadGlobal()
 	if err != nil {
@@ -150,12 +150,12 @@ func TestLoadGlobalAccounts(t *testing.T) {
 	if g.DefaultAccount != "personal" {
 		t.Errorf("default_account = %q, want personal", g.DefaultAccount)
 	}
-	wantPersonal := filepath.Join(home, ".kovan/tokens/personal")
-	if g.Accounts["personal"].TokenFile != wantPersonal {
-		t.Errorf("personal token_file = %q, want %q (~ expanded)", g.Accounts["personal"].TokenFile, wantPersonal)
+	wantPersonal := filepath.Join(home, ".claude-personal")
+	if g.Accounts["personal"].Home != wantPersonal {
+		t.Errorf("personal home = %q, want %q (~ expanded, cleaned)", g.Accounts["personal"].Home, wantPersonal)
 	}
-	if g.Accounts["company"].TokenFile != "/etc/company" {
-		t.Errorf("company token_file = %q, want /etc/company (absolute unchanged)", g.Accounts["company"].TokenFile)
+	if g.Accounts["company"].Home != "/etc/company" {
+		t.Errorf("company home = %q, want /etc/company (absolute unchanged)", g.Accounts["company"].Home)
 	}
 }
 

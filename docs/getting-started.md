@@ -27,7 +27,9 @@ kovan setup
 
 This merges a single kovan hook into each agent CLI's hooks file (backed up
 first, idempotent, your existing hooks and settings untouched):
-`~/.claude/settings.json` for Claude Code, and `hooks.json` in `~/.codex` and
+`~/.claude/settings.json` for Claude Code (which a Claude account's home links
+to; setup makes that home, see
+[accounts](configuration.md#accounts)), and `hooks.json` in `~/.codex` and
 in every Codex account's home when Codex is installed or has an account. The
 hook is how the board knows what every agent is doing: it stamps live state
 (`working` / `needs-you` / `idle`) into each agent's manifest and enforces

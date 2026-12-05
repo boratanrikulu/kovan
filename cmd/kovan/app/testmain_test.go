@@ -28,7 +28,9 @@ func TestMain(m *testing.M) {
 	if os.Getenv("KOVAN_HOME") == "" {
 		tempEnv("KOVAN_HOME", "kovan-test-home-")
 	}
-	for _, k := range []string{"TMUX", "TMUX_PANE", sessionEnv} {
+	// A company agent running the tests carries its CLAUDE_CONFIG_DIR, which a
+	// fake claude in a test would write into.
+	for _, k := range []string{"TMUX", "TMUX_PANE", sessionEnv, "CLAUDE_CONFIG_DIR"} {
 		os.Unsetenv(k)
 	}
 	tmuxDir := tempEnv("TMUX_TMPDIR", "kovan-test-tmux-")

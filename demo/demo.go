@@ -1,6 +1,6 @@
 // Package demo seeds a self-contained kovan world: a throwaway KOVAN_HOME
 // full of fake agents, tiny git repos, and dummy tmux sessions. It exists so
-// the cockpit can be walked without a Claude account, tokens, or a checkout.
+// the cockpit can be walked without a Claude login or a checkout.
 package demo
 
 import (
@@ -208,10 +208,7 @@ func Seed(root string) (string, error) {
 	if err := copyTree("files", home); err != nil {
 		return "", err
 	}
-	if err := writeToken(home); err != nil {
-		return "", err
-	}
-	if err := writeConfig(home); err != nil {
+	if err := writeConfig(home, filepath.Join(root, "claude-personal")); err != nil {
 		return "", err
 	}
 	for _, r := range repos {
@@ -334,18 +331,16 @@ func commit(dir, message string) error {
 		"commit", "-qm", message)
 }
 
-func writeToken(home string) error {
-	return writeFile(filepath.Join(home, "tokens", "personal"), []byte("demo-token-not-real\n"), 0o600)
-}
-
-func writeConfig(home string) error {
+// writeConfig points the demo account at a config dir of its own that no one
+// logged in to, so nothing in the demo runs on a real login.
+func writeConfig(home, claudeHome string) error {
 	body := fmt.Sprintf(`runner: tmux
 agent: claude
 notify: macos
 accounts:
-  personal: { token_file: %s }
+  personal: { home: %s }
 default_account: personal
-`, filepath.Join(home, "tokens", "personal"))
+`, claudeHome)
 	return writeFile(filepath.Join(home, "config.yaml"), []byte(body), 0o644)
 }
 

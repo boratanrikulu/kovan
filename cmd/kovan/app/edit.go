@@ -20,7 +20,7 @@ import (
 // switches the tab over now (see switchAgent). The opening prompt already
 // fired at launch, so a mode change shapes the standing instructions (the
 // method composed at the next launch), not that first turn; the account takes
-// effect on the next wake (the token is injected at launch). Structural fields
+// effect on the next wake (its home and env are set at launch). Structural fields
 // (id, branch, base, repo) are not editable. The warning is a switch's: set
 // when the new CLI has no kovan hooks.
 func editAgent(tmux, title, modeFlag, agentName, account, color string) (id, warning string, err error) {
@@ -41,13 +41,13 @@ func editAgent(tmux, title, modeFlag, agentName, account, color string) (id, war
 		return "", "", err
 	}
 	switching := agentName != "" && mustDriver(agentName).Name() != mustDriver(man.Agent).Name()
-	// Validate before writing anything, so a bad token file or a switch that
+	// Validate before writing anything, so an unusable account or a switch that
 	// cannot happen fails without half-applying the edit.
 	if switching {
 		if _, err := checkSwitch(global, agentName, account); err != nil {
 			return "", "", err
 		}
-	} else if _, err := accountTokenFile(global, account); err != nil {
+	} else if err := checkAccount(global, man.Agent, account); err != nil {
 		return "", "", err
 	}
 	taskMode, err := mode.Load(home, modeFlag)

@@ -24,8 +24,12 @@ var doctorCmd = &cobra.Command{
 	Long: `Compares ~/.kovan/config.yaml (and, inside a repo, that repo's
 ~/.kovan/projects/<repo>/config.yaml) with the current binary: keys it no
 longer reads, keys added since the file was written, and values it would
-reject or silently ignore. Report only; the files are never modified. Exits 1
-when something needs attention.
+reject or silently ignore. It also checks the Claude accounts: two sharing one
+config dir, a credential or config dir set through an account's env, each
+home's mode and links, and each login (read with ` + "`claude auth status`" + `,
+~/.claude's included): missing, ending within 10 days, or two dirs on one org.
+Report only; the files are never modified. Exits 1 when something needs
+attention.
 
 With --sync the files are rewritten in place: template documentation is
 refreshed, every line you set is kept exactly as written, and dead keys are
@@ -255,12 +259,8 @@ func globalValueFindings(g *config.Global, home string) []config.Finding {
 			add(fmt.Sprintf("accounts.%s.agent: %q", name, acct.Agent), err.Error())
 			continue
 		}
-		if _, err := accountTokenFile(g, name); err != nil {
-			key := "token_file"
-			if acctAgent(acct) != agent.Claude {
-				key = "home"
-			}
-			add("accounts."+name+"."+key, err.Error())
+		if err := checkAccount(g, acctAgent(acct), name); err != nil {
+			add("accounts."+name+".home", err.Error())
 		}
 	}
 	return append(out, agentFindings(g)...)
@@ -269,7 +269,8 @@ func globalValueFindings(g *config.Global, home string) []config.Finding {
 // agentFindings flags agent CLI settings the code would refuse at start: an
 // unknown name, a binary that is not installed, and hooks `kovan setup` has
 // not installed (without them the board shows no live state and no gate
-// fires).
+// fires). It also flags Claude accounts set up so that their sessions report
+// the wrong org (claudeHomeFindings).
 func agentFindings(g *config.Global) []config.Finding {
 	var out []config.Finding
 	add := func(path, note string) { out = append(out, config.Finding{Path: path, Note: note}) }
@@ -293,7 +294,7 @@ func agentFindings(g *config.Global) []config.Finding {
 			add(t.path, fmt.Sprintf("kovan's %s hooks are missing or stale; run `kovan setup`", t.d.Name()))
 		}
 	}
-	return out
+	return append(out, claudeHomeFindings(g)...)
 }
 
 // hooksPresent reports whether path holds a kovan hook for every event d needs,

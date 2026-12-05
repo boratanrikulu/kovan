@@ -702,7 +702,10 @@ func TestMethodCursorReachesSkills(t *testing.T) {
 // immediately before the prompt (see init.go).
 func TestAIEditArgs(t *testing.T) {
 	t.Setenv("KOVAN_HOME", t.TempDir()) // no config → agent defaults to claude
-	cmd := aiEditCommand("/some/dir/soul.md")
+	cmd, err := aiEditCommand("/some/dir/soul.md")
+	if err != nil {
+		t.Fatal(err)
+	}
 
 	script := cmd.Args[len(cmd.Args)-1]
 	if !strings.Contains(script, "claude -- 'Open soul.md") {

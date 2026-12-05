@@ -441,7 +441,7 @@ func indexOf(ss []string, s string) int {
 func (f formModel) value(i int) string { return strings.TrimSpace(f.inputs[i].Value()) }
 
 // selectedAccount is the chosen account name, or "" for the system entry (and
-// when none are configured) — both mean no token injection.
+// when none are configured): both mean the CLI's own login.
 func (f formModel) selectedAccount() string {
 	if len(f.accounts) == 0 {
 		return ""

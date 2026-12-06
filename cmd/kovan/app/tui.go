@@ -1124,9 +1124,10 @@ func (m model) header() string {
 	if m.filter != "" {
 		extra = append(extra, "filter: "+m.filter)
 	}
-	if len(extra) > 0 {
-		line += dimStyle.Render(" · " + strings.Join(extra, " · "))
-	}
+	// The version goes last: the tabs' click targets sit at fixed offsets from
+	// the brand (headerTabAt).
+	extra = append(extra, buildVersion())
+	line += dimStyle.Render(" · " + strings.Join(extra, " · "))
 	return line
 }
 

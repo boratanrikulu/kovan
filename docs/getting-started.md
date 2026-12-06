@@ -13,6 +13,11 @@ sudo dpkg -i kovan_*_linux_amd64.deb           # Linux
 Linux gets `.deb` / `.rpm` / `.apk` packages on the
 [releases](https://github.com/boratanrikulu/kovan/releases) page.
 
+`kovan --version` prints the version you run, and the board shows it at the
+end of its header: a release tag such as `v0.4.0`, or `dev (<commit>)` for a
+build from a checkout. With two installs on PATH (Homebrew and `go install`),
+the first one wins, and the hooks call whichever one ran `kovan setup`.
+
 Prerequisites on PATH: `git`, `tmux`, and an agent CLI: `claude` (Claude
 Code), `codex` (Codex), or both. `agent:` in `~/.kovan/config.yaml` picks the
 default; each agent can pick its own.

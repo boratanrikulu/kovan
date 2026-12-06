@@ -37,6 +37,8 @@ func Execute() {
 }
 
 func init() {
+	rootCmd.Version = buildVersion()
+	rootCmd.SetVersionTemplate("kovan {{.Version}}\n")
 	rootCmd.CompletionOptions.HiddenDefaultCmd = true
 	// List commands in registration order, not alphabetically, so each group
 	// reads in its intended order (setup before init, start before the rest).

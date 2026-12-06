@@ -27,8 +27,8 @@ archives:
       {{ .ProjectName }}_{{ .Version }}_{{ .Os }}_{{ .Arch }}
 
 # Homebrew casks are macOS-only, so Linux gets distro packages instead. The
-# claude CLI is not in any distro's repos, so it stays a documented
-# prerequisite rather than a dependency that would make the package
+# agent CLIs (claude, codex) are not in distro repos, so they stay documented
+# prerequisites rather than dependencies that would make the package
 # uninstallable.
 nfpms:
   - id: kovan
@@ -57,7 +57,7 @@ homebrew_casks:
     dependencies:
       - formula: git
       - formula: tmux
-    caveats: "kovan drives Claude Code today (more agents later) — install the claude CLI separately: https://claude.com/claude-code"
+    caveats: "kovan drives Claude Code and Codex; install the one you use separately: claude (https://claude.com/claude-code) or codex (https://github.com/openai/codex)"
     commit_author:
       name: goreleaser
       email: noreply@github.com

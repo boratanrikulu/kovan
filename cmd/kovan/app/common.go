@@ -17,6 +17,7 @@ import (
 	"github.com/boratanrikulu/kovan/internal/mode"
 	"github.com/boratanrikulu/kovan/internal/runner"
 	"github.com/boratanrikulu/kovan/internal/session"
+	"github.com/boratanrikulu/kovan/internal/skills"
 )
 
 // launchMode selects how the agent process is started in its worktree.
@@ -56,9 +57,19 @@ func runnerSession(m *session.Manifest, mode launchMode, prompt string) (runner.
 	if err != nil {
 		return runner.Session{}, err
 	}
+	// The built-in skills' links point at a path that stays put, so rewriting
+	// their content here brings an upgraded binary's text to every agent.
+	// Best-effort: a stale skill must not stop a launch.
+	if home, err := config.Dir(); err == nil {
+		_ = skills.Install(home)
+	}
 	// kovan's branding goes last so it wins over any user status options.
 	opts := append(append([]string{}, global.Tmux.Options...), statusBarOptions(m)...)
 	dirs := []string{notes}
+	var readDirs []string // the parent's task docs, for the task block's pointer
+	if _, docs := parentOf(m); docs != "" && !m.Quick {
+		readDirs = append(readDirs, docs)
+	}
 	for _, w := range m.Extra {
 		dirs = append(dirs, w.Worktree)
 	}
@@ -70,6 +81,7 @@ func runnerSession(m *session.Manifest, mode launchMode, prompt string) (runner.
 			Bin:       agentBin(global, m.Agent),
 			Prompt:    prompt,
 			Dirs:      dirs,
+			ReadDirs:  readDirs,
 			SessionID: m.SessionID,
 			Resume:    mode == launchResume,
 			Method:    methodFile,
@@ -201,22 +213,37 @@ type project struct {
 func knownProjects() []project {
 	seen := map[string]bool{}
 	var projects []project
-	add := func(name, root string) {
-		if root == "" || seen[root] {
+	add := func(name, root, main string) {
+		if root == "" || seen[main] {
 			return
 		}
-		seen[root] = true
+		seen[main] = true
 		projects = append(projects, project{name: name, root: root})
 	}
 	if repo, err := openRepo(); err == nil {
-		add(filepath.Base(repo.Root), repo.Root)
+		main, err := repo.MainCheckout()
+		if err != nil {
+			main = repo.Root
+		}
+		add(filepath.Base(main), repo.Root, main)
 	}
 	if manifests, err := session.List(); err == nil {
 		for _, m := range manifests {
-			add(m.Repo, m.RepoRoot)
+			add(m.Repo, m.RepoRoot, m.RepoRoot)
 		}
 	}
 	return projects
+}
+
+// repoNameAt names the repo of the checkout at root the way kovan start does:
+// by its main checkout, so a linked worktree (an agent's) names its repo.
+func repoNameAt(root string) string {
+	if repo, err := git.Open(root); err == nil {
+		if main, err := repo.MainCheckout(); err == nil {
+			return filepath.Base(main)
+		}
+	}
+	return filepath.Base(root)
 }
 
 // branchesFor lists the branches of the repo at root, or nil if it isn't a
@@ -344,6 +371,9 @@ func resolveMode(flag, repoDefault, globalDefault string) string {
 func resolveID(id, idPattern string) (string, error) {
 	if id == "" {
 		return generateID()
+	}
+	if id == "." || id == ".." || strings.ContainsAny(id, `/\`) {
+		return "", fmt.Errorf("id %q must be one name, with no path in it", id)
 	}
 	if idPattern != "" {
 		ok, err := regexp.MatchString(idPattern, id)

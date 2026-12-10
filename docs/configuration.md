@@ -284,6 +284,7 @@ gates:
   push: ask              # git push, gh pr create, writing gh api calls, curl to api.github.com
   read_only: ask         # read-only modes: confirm any edit to the repo (task docs always pass)
   write_paths: ask       # path-scoped modes: confirm edits outside their write paths
+  spawn: ask             # an agent running kovan start: confirm before it starts another agent
   default_branch:
     action: ask          # confirm git commit on a protected branch
     branches: [main, master]
@@ -303,6 +304,7 @@ for the reason above.
 | `default_branch` | Bash | `git commit` while the agent's branch is one of `branches` |
 | `read_only` | Edit, Write, MultiEdit, NotebookEdit | any edit inside the worktree, for a mode whose posture is read-only |
 | `write_paths` | Edit, Write, MultiEdit, NotebookEdit | an edit inside the worktree but outside the prefixes the mode is allowed to write |
+| `spawn` | Bash | `kovan start` (or its alias `kovan go`), at any path: a new agent costs a worktree and quota |
 
 The `gh api` and `curl` rules are deliberately biased toward catching too
 much rather than too little: a read-only `gh api` call passes, anything that
@@ -428,6 +430,20 @@ doesn't get the global layer twice once `kovan method link` has wired it into
 and `.agents/skills`), without clobbering anything already there.
 `kovan method` opens the inspector showing exactly which files govern a
 selected agent, with `e` to edit and `E` to hand the file to your default agent CLI.
+
+kovan also ships built-in skills, today one: `kovan-spawn`, which teaches an
+agent to start a related agent with a handoff (see
+[getting started](getting-started.md#starting-related-work-from-an-agent)).
+Each launch writes its text to `~/.kovan/builtin/skills/`, so it follows the
+binary you run; `kovan setup`, `kovan init` and `kovan method link` link it
+into `~/.claude/skills` and `~/.agents/skills`. After an upgrade that adds
+one, run `kovan setup` once; `kovan doctor` reports a built-in skill that
+isn't linked. To change one, copy it to `~/.kovan/method/global/skills/`
+under the same name: the next of those commands links yours in its place.
+kovan replaces only its own links (to its copy, or one whose target is
+gone) and never touches another entry. The inspector lists them under a
+`built-in` layer and won't open the copy for editing, since every launch
+rewrites it.
 
 <!-- TODO(bora): screenshot of the method inspector with a few layers open. -->
 

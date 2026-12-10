@@ -46,7 +46,7 @@ var setupSettings string
 
 var setupCmd = &cobra.Command{
 	Use:   "setup",
-	Short: "Install kovan's hooks into each agent CLI and make Claude account homes (once per machine)",
+	Short: "Install kovan's hooks and skills into each agent CLI and make Claude account homes (once per machine)",
 	Long: `Install the global hooks that keep the board live: as an agent runs, its
 state and mode are written to its manifest, and the gates check its tool calls.
 Claude Code's hooks go into ~/.claude/settings.json; Codex's into hooks.json in
@@ -54,15 +54,16 @@ Claude Code's hooks go into ~/.claude/settings.json; Codex's into hooks.json in
 own gets that dir made, with links to ~/.claude's CLAUDE.md, settings.json,
 skills, agents, commands, plugins and projects, and, if it has no login yet,
 the command for its first run (login, Claude Code's first-run setup, trust for
-the task notes). Idempotent and safe: it backs up each file and preserves
-everything else.`,
+the task notes). kovan's built-in skills (kovan-spawn) are linked into each
+CLI's global skills dir. Idempotent and safe: it backs up each file and
+preserves everything else.`,
 	Args: cobra.NoArgs,
 	RunE: func(cmd *cobra.Command, args []string) error {
 		global, err := config.LoadGlobal()
 		if err != nil {
 			return err
 		}
-		return installAllHooks(global, setupSettings, func(t hookTarget, added []string) {
+		err = installAllHooks(global, setupSettings, func(t hookTarget, added []string) {
 			if len(added) == 0 {
 				fmt.Printf("%s: kovan hooks already installed in %s.\n", t.d.Name(), t.path)
 				return
@@ -72,6 +73,19 @@ everything else.`,
 				fmt.Println("  Codex runs a new hook only once you trust it: open codex with this home and approve kovan's hook in /hooks.")
 			}
 		})
+		if err != nil {
+			return err
+		}
+		home, err := config.Dir()
+		if err != nil {
+			return err
+		}
+		claudeSkills := mustDriver(agent.Claude).GlobalSkillsDir()
+		if setupSettings != "" {
+			claudeSkills = filepath.Join(filepath.Dir(setupSettings), "skills")
+		}
+		linkKovanSkills(home, claudeSkills)
+		return nil
 	},
 }
 

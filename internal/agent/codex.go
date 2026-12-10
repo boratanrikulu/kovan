@@ -21,7 +21,8 @@ func (codex) Name() string { return Codex }
 // The sandbox is workspace-write: the agent edits its worktree and the dirs
 // kovan grants (its task docs, its other worktrees). Codex refuses to start
 // with --add-dir under the read-only sandbox it gives a folder it has not
-// been told to trust.
+// been told to trust. The sandbox reads the whole disk, so a dir to read only
+// needs no flag.
 func (codex) Command(l Launch) string {
 	cmd := l.Bin
 	if l.Resume {

@@ -34,6 +34,7 @@ const (
 	defaultBranchReason = "kovan: commit on a protected branch — confirm or switch branches"
 	readOnlyReason      = "kovan: read-only mode — write to your task docs, not the repo"
 	writePathsReason    = "kovan: write outside the mode's write paths — confirm or write within them"
+	spawnReason         = "kovan: confirm starting a new agent"
 )
 
 // ask is a built-in gate's decision: always the "ask" action.
@@ -86,8 +87,8 @@ func strongest(results []gateResult) gateResult {
 }
 
 // matchSegment recognizes a gated command in a single segment: a deny pattern
-// first, since it outranks every ask; then the built-in git and gh/curl gates,
-// then the remaining user patterns.
+// first, since it outranks every ask; then the built-in git, gh/curl and spawn
+// gates, then the remaining user patterns.
 func matchSegment(seg string, gates config.Gates, branch string) gateResult {
 	pattern := patternGate(seg, gates)
 	if pattern.action == "deny" {
@@ -100,7 +101,42 @@ func matchSegment(seg string, gates config.Gates, branch string) gateResult {
 	if r := ghCurlGate(seg, t, gates); r.reason != "" {
 		return r
 	}
+	if r := spawnGate(t, gates); r.reason != "" {
+		return r
+	}
 	return pattern
+}
+
+// spawnGate gates kovan start (and its alias go): a new agent costs a worktree
+// and quota, so an agent asks the user before it starts one.
+func spawnGate(t []string, gates config.Gates) gateResult {
+	if gates.Spawn != "ask" || len(t) == 0 || t[0] != "kovan" {
+		return gateResult{}
+	}
+	if sub := kovanSubcommand(t); sub == "start" || sub == "go" {
+		return ask(spawnReason)
+	}
+	return gateResult{}
+}
+
+// kovanSubcommand returns the subcommand cobra runs for a kovan command: the
+// first token that is not a flag. Flags may come before it; cobra skips one
+// it doesn't know at the root, taking a "--flag" or "-f" without "=" to carry
+// the next token as its value, and so does this. The root's own flags
+// (--help, --version) stop the run before any subcommand.
+func kovanSubcommand(t []string) string {
+	for i := 1; i < len(t); i++ {
+		tok := t[i]
+		switch {
+		case tok == "--":
+			return ""
+		case !strings.HasPrefix(tok, "-"):
+			return tok
+		case !strings.Contains(tok, "=") && (strings.HasPrefix(tok, "--") || len(tok) == 2):
+			i++
+		}
+	}
+	return ""
 }
 
 // gitGate gates git push (the push gate) and git commit (the default-branch

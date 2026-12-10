@@ -15,10 +15,14 @@ func (claude) Name() string { return Claude }
 // Command builds the claude launch. Resume targets the tab's own conversation
 // by id: --continue picks the most recent conversation in the cwd, which is a
 // sibling's when tabs share a worktree, so it is only the fallback for a
-// manifest with no id. A "--" guards the positional prompt from the variadic
-// --add-dir flag.
+// manifest with no id. A dir to read only is a Read allow rule ("//" roots
+// the path at /). A "--" guards the positional prompt from the variadic
+// --add-dir and --allowedTools flags.
 func (claude) Command(l Launch) string {
 	cmd := l.Bin + addDirs("--add-dir", l.Dirs)
+	for _, d := range l.ReadDirs {
+		cmd += " --allowedTools " + Quote("Read(/"+d+"/**)")
+	}
 	if l.Resume {
 		if l.SessionID != "" {
 			cmd += " --resume " + Quote(l.SessionID)

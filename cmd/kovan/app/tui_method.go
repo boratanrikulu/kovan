@@ -11,6 +11,7 @@ import (
 	"github.com/boratanrikulu/kovan/internal/config"
 	"github.com/boratanrikulu/kovan/internal/method"
 	"github.com/boratanrikulu/kovan/internal/mode"
+	"github.com/boratanrikulu/kovan/internal/skills"
 	"github.com/charmbracelet/bubbles/key"
 	tea "github.com/charmbracelet/bubbletea"
 )
@@ -94,12 +95,25 @@ func (m *model) loadMethodFile() {
 	m.methodVP.GotoTop()
 }
 
+// builtinCopyNote says how to change a built-in skill when path is kovan's
+// copy of one, which every launch rewrites from the binary; else "".
+func builtinCopyNote(path string) string {
+	home, err := config.Dir()
+	if err != nil || path == "" || !strings.HasPrefix(path, skills.Dir(home)+string(filepath.Separator)) {
+		return ""
+	}
+	name := filepath.Base(filepath.Dir(path))
+	return fmt.Sprintf("%s is built in and rewritten on every launch; to change it, copy it to %s",
+		name, filepath.Join(method.Dir(home), "global", "skills", name))
+}
+
 // gateSummary describes the built-in gates that govern this agent, for the method
-// inspector: the push gate applies to every agent, and the read-only gate
-// applies only when the agent's mode is read-only.
+// inspector: the push and spawn gates apply to every agent, and the read-only
+// gate applies only when the agent's mode is read-only.
 func gateSummary(home string, mctx methodCtx, g config.Gates) []string {
 	lines := []string{
 		gateLine("push", g.Push, "confirm before git push / gh pr create"),
+		gateLine("spawn", g.Spawn, "confirm before kovan start"),
 	}
 	note := "applies only to read-only modes"
 	if md, err := mode.Load(home, mctx.mode); err == nil && md.ReadOnly() {
@@ -145,6 +159,13 @@ func (m model) handleMethodKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		// whether we got here via `m` or `kovan method`. q quits from the board.
 		m.mode = modeBoard
 		return m, nil
+	case "e", "enter", "E":
+		if note := builtinCopyNote(focused(files, m.methodFile)); note != "" {
+			m.setErrMsg(note)
+			return m, nil
+		}
+	}
+	switch msg.String() {
 	case "e", "enter":
 		if path := focused(files, m.methodFile); path != "" {
 			return m, tea.ExecProcess(editorCommand(path), func(err error) tea.Msg {

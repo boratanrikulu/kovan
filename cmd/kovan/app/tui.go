@@ -1398,14 +1398,18 @@ func rowCells(cols []boardColumn, r boardRow) []string {
 	return cells
 }
 
-// idCell renders the ID column: the id, prefixed with a marker when pinned.
-// The marker is what says "pinned" everywhere — plain `kovan status` has no
-// color at all.
+// idCell renders the ID column: the id, prefixed with ↳ when it leads a
+// workspace placed in another's family, and with * when pinned. The markers are what say so
+// everywhere: plain `kovan status` has no color at all.
 func idCell(r boardRow) string {
-	if r.Pinned {
-		return "* " + r.ID
+	id := r.ID
+	if r.Child {
+		id = "↳ " + id
 	}
-	return r.ID
+	if r.Pinned {
+		id = "* " + id
+	}
+	return id
 }
 
 // workspaceCell renders the WORKSPACE column: the branch, prefixed with a tree

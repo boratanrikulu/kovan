@@ -39,7 +39,9 @@ in every Codex account's home when Codex is installed or has an account. The
 hook is how the board knows what every agent is doing: it stamps live state
 (`working` / `needs-you` / `idle`) into each agent's manifest and enforces
 the gates. It resolves whether a session belongs to kovan and leaves every
-other session alone.
+other session alone. Setup also links kovan's built-in skills into
+`~/.claude/skills` and `~/.agents/skills` (see
+[method layers](configuration.md#method-layers)).
 
 Codex runs a new hook only once you trust it: open `codex` once with that home
 and approve kovan's hook in `/hooks`. Until then a Codex agent runs ungated
@@ -105,6 +107,7 @@ Same thing, except the brief opens in `$EDITOR`. Useful flags:
 | `--account personal` | which account the agent runs under (one of that CLI's) |
 | `--from origin/release` | base branch for the new worktree |
 | `--quick` | skip the brief, run the title as the goal |
+| `--brief handoff.md` | the brief from a file (`-` for stdin) instead of `$EDITOR`; refused for an id whose docs already hold another brief |
 | `--in-place` | run in this checkout, no separate worktree |
 | `--in ABC-1` | join ABC-1's workspace as a tab, sharing its branch |
 
@@ -117,6 +120,23 @@ notes stay.
 The default `code` mode is spec-first: the agent reads the brief, writes its
 plan to `spec.md`, then stops and asks you to review before touching code. A
 wrong assumption dies in the spec, not in a diff.
+
+### Starting related work from an agent
+
+The agent that did the last task already holds the context the next one
+needs. Ask it: "start a new agent for ABC-2, it builds on this". Its
+`kovan-spawn` skill (shipped with kovan, linked by `kovan setup`) settles the
+id, title, mode and base with you, writes `handoff-ABC-2.md` into its own task
+docs (the goal, the decisions and why, what was ruled out, `file:line`
+pinned to a commit, open questions), shows it to you with the command, and
+runs `kovan start ABC-2 "<title>" --brief <handoff>` on your go. The `spawn`
+gate asks once more before the new agent starts. The new agent records its
+parent: the board lists it after the parent's workspace, in the parent's
+family, with a `↳` before its ID, and when both run on one login (the same
+account and agent CLI) its method points at the parent's task docs, which it
+may read. Run from inside an agent's
+worktree, `kovan start` still works on the repo itself (its config, and a
+new worktree next to the main checkout).
 
 ## The board
 

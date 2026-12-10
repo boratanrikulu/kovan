@@ -21,6 +21,9 @@ func TestCodexCommand(t *testing.T) {
 			"codex --sandbox workspace-write -- 'g'"},
 		{"resume by id", Launch{Bin: "codex", Dirs: []string{"/notes"}, SessionID: "sid", Resume: true},
 			"codex resume --sandbox workspace-write --add-dir '/notes' 'sid'"},
+		// The sandbox reads the whole disk: a dir to read needs no flag.
+		{"read dir", Launch{Bin: "codex", Prompt: "g", ReadDirs: []string{"/p/docs"}},
+			"codex --sandbox workspace-write -- 'g'"},
 		{"method", Launch{Bin: "codex", Prompt: "g", Method: "/s/t.method.md"},
 			`codex --sandbox workspace-write -c developer_instructions="$(cat '/s/t.method.md')" -- 'g'`},
 	}

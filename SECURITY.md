@@ -45,6 +45,16 @@ wins, and lands in the launch command; `kovan doctor` flags it.
   those variables in its environment, to read which org it is logged in to
   and when that login ends; the board does the same once as it starts, for
   homes that exist.
+- `kovan setup`, `kovan init` and `kovan method link` symlink kovan's
+  built-in skills (written from the binary to `~/.kovan/builtin/skills/`,
+  never through a link placed there) into `~/.claude/skills/` and
+  `~/.agents/skills/`. They replace only a link to this kovan home's copy
+  or a link whose target is gone; any other entry of the same name is left
+  alone.
+- An agent started from another agent records it as its parent. Its method
+  points at the parent's task docs, and its launch lets it read (not write)
+  that dir, only when both run on one login: the same account and the same
+  agent CLI.
 - Everything else lives under `~/.kovan/` and the git worktrees kovan creates.
 
 ## What the gates are, and are not

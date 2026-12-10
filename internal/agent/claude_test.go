@@ -30,6 +30,10 @@ func TestClaudeCommand(t *testing.T) {
 	if got := (claude{}).Command(Launch{Bin: "claude", Prompt: "g"}); got != "claude -- 'g'" {
 		t.Errorf("minimal = %q", got)
 	}
+	// A dir to read only is an allow rule, not an --add-dir.
+	if got := (claude{}).Command(Launch{Bin: "claude", Prompt: "g", Dirs: []string{"/notes"}, ReadDirs: []string{"/p/docs"}}); got != "claude --add-dir '/notes' --allowedTools 'Read(//p/docs/**)' -- 'g'" {
+		t.Errorf("read dir = %q", got)
+	}
 }
 
 func TestClaudeDecision(t *testing.T) {

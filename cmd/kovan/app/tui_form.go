@@ -2,7 +2,6 @@ package app
 
 import (
 	"fmt"
-	"path/filepath"
 	"runtime"
 	"strings"
 
@@ -84,7 +83,7 @@ func newForm() formModel {
 		workspaces.opts = workspacesFor(sel.root)
 		checkoutBranch = checkoutHeldBranch(sel.root)
 		checkoutCurrent = currentBranch(sel.root)
-		repoName = filepath.Base(sel.root)
+		repoName = repoNameAt(sel.root)
 	}
 
 	brief := textarea.New()
@@ -369,7 +368,7 @@ func (p workspacePicker) update(key tea.KeyMsg) workspacePicker {
 // distinct worktree of an agent already in that repo, so a new tab can pick which
 // to share.
 func workspacesFor(root string) []workspaceOpt {
-	repoName := filepath.Base(root)
+	repoName := repoNameAt(root)
 	all, err := session.List()
 	if err != nil {
 		return nil
@@ -606,7 +605,7 @@ func (f formModel) reloadProjectRefs(before string) formModel {
 	f.workspaces = workspacePicker{opts: workspacesFor(after)}
 	f.checkoutBranch = checkoutHeldBranch(after)
 	f.checkoutCurrent = currentBranch(after)
-	f.repo = filepath.Base(after)
+	f.repo = repoNameAt(after)
 	return f.resetAgent() // the new project's default agent
 }
 

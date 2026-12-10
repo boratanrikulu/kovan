@@ -3,8 +3,10 @@ package app
 import (
 	"bytes"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"time"
@@ -27,6 +29,7 @@ var (
 	startQuick     bool
 	startInPlace   bool
 	startIn        string
+	startBrief     string
 )
 
 var startCmd = &cobra.Command{
@@ -34,9 +37,12 @@ var startCmd = &cobra.Command{
 	Aliases: []string{"go"},
 	Short:   "Start an agent: scaffold task docs, brief it, launch it",
 	Long: `Create a git worktree for <id>, scaffold its task docs, open context.md so you
-can write the brief, then launch the agent pointed at it. With --quick, skip the
-editor and launch with the title as the goal. Then walk away; the board tells you
-when it needs you or is done.`,
+can write the brief, then launch the agent pointed at it. With --brief, the
+brief comes from a file (or stdin) instead of the editor; with --quick, skip the
+brief and launch with the title as the goal. Then walk away; the board tells you
+when it needs you or is done.
+
+Run from inside a kovan agent, the new agent records that agent as its parent.`,
 	Args: cobra.MinimumNArgs(2),
 	RunE: func(cmd *cobra.Command, args []string) error {
 		return runStart(args[0], args[1])
@@ -51,21 +57,33 @@ func init() {
 	startCmd.Flags().BoolVar(&startQuick, "quick", false, "skip the brief editor; launch with the title as the goal")
 	startCmd.Flags().BoolVar(&startInPlace, "in-place", false, "run in this checkout on the --from branch (a second agent here joins as a tab), no separate worktree")
 	startCmd.Flags().StringVar(&startIn, "in", "", "run as a tab in an existing agent's worktree (its branch is inherited); pass that agent's id")
+	startCmd.Flags().StringVar(&startBrief, "brief", "", "the brief's file (- for stdin), written to context.md in place of the editor")
 }
 
 func runStart(id, title string) error {
+	var brief briefInput
+	if startBrief != "" {
+		if startQuick {
+			return fmt.Errorf("--brief and --quick conflict: --quick launches with no brief")
+		}
+		text, err := readBrief(startBrief, os.Stdin)
+		if err != nil {
+			return err
+		}
+		brief.text, brief.fromFile = text, true
+	}
 	repo, err := openRepo()
 	if err != nil {
 		return err
 	}
 	spec, err := scaffoldAgent(repo.Root, id, title, startOpts{
 		From: startFrom, Account: startAccount, Agent: startAgentName, Mode: startMode,
-		InPlace: startInPlace, In: startIn,
+		InPlace: startInPlace, In: startIn, Brief: brief,
 	})
 	if err != nil {
 		return err
 	}
-	if !startQuick {
+	if !startQuick && brief.text == "" {
 		if err := runEditor(spec.briefPath); err != nil {
 			spec.rollback()
 			return err
@@ -90,10 +108,13 @@ func runStart(id, title string) error {
 		fmt.Printf("Created branch %s from %s\n", m.Branch, m.Base)
 	}
 	fmt.Printf("\n  Agent spawned for %s\n\n", m.ID)
-	fmt.Printf("  Path:   %s\n", m.Worktree)
-	fmt.Printf("  Branch: %s\n", m.Branch)
-	fmt.Printf("  Brief:  %s\n", spec.briefPath)
-	fmt.Printf("  Tmux:   %s\n\n", m.Tmux)
+	fmt.Printf("  Path:    %s\n", m.Worktree)
+	fmt.Printf("  Branch:  %s\n", m.Branch)
+	if m.Account != "" {
+		fmt.Printf("  Account: %s\n", m.Account)
+	}
+	fmt.Printf("  Brief:   %s\n", spec.briefPath)
+	fmt.Printf("  Tmux:    %s\n\n", m.Tmux)
 	fmt.Printf("  kovan open %s   # drop into the agent\n", m.ID)
 	fmt.Printf("  kovan status     # the board\n\n")
 	return nil
@@ -176,13 +197,14 @@ func (s *agentSpec) rollback() {
 	_ = s.repo.WorktreeRemove(s.manifest.Worktree, true)
 }
 
-// briefInput is the brief composed in the cockpit's new-agent form: the body
-// text (with [[image #N]] tokens) and the captured clipboard images. The zero
-// value means "no in-form brief" — the CLI path scaffolds the template and opens
-// $EDITOR instead.
+// briefInput is a brief given up front: composed in the cockpit's new-agent
+// form (the body text with [[image #N]] tokens, and the captured clipboard
+// images) or read from --brief. The zero value means no brief: the CLI
+// scaffolds the template and opens $EDITOR instead.
 type briefInput struct {
-	text   string
-	images []string // temp paths, in [[image #N]] order
+	text     string
+	images   []string // temp paths, in [[image #N]] order
+	fromFile bool     // --brief: never replaces a brief the task already has
 }
 
 // scaffoldAgent creates the worktree + branch, runs the setup hook, scaffolds
@@ -206,6 +228,17 @@ func scaffoldAgent(repoRoot, id, title string, o startOpts) (spec *agentSpec, er
 	if err != nil {
 		return nil, err
 	}
+	// Inside a linked worktree (an agent's), the repo is still the main
+	// checkout's: its name keys the config, and new worktrees go next to it.
+	// In place, the cwd's checkout stays the one the agent works and is
+	// removed in.
+	mainRoot, err := repo.MainCheckout()
+	if err != nil {
+		return nil, err
+	}
+	if !inPlace {
+		repo = &git.Repo{Root: mainRoot}
+	}
 	global, err := config.LoadGlobal()
 	if err != nil {
 		return nil, err
@@ -214,7 +247,7 @@ func scaffoldAgent(repoRoot, id, title string, o startOpts) (spec *agentSpec, er
 	if err != nil {
 		return nil, err
 	}
-	repoName := filepath.Base(repo.Root)
+	repoName := filepath.Base(mainRoot)
 	repoCfg, err := config.LoadRepo(home, repoName)
 	if err != nil {
 		return nil, err
@@ -244,6 +277,11 @@ func scaffoldAgent(repoRoot, id, title string, o startOpts) (spec *agentSpec, er
 
 	if id, err = resolveID(id, repoCfg.Worktree.IDPattern); err != nil {
 		return nil, err
+	}
+	if brief.fromFile {
+		if err := checkNoBrief(taskDocsDir(home, repoName, repoCfg.Task.Dir, id), id, title, repoCfg.Task.Token, brief.text); err != nil {
+			return nil, err
+		}
 	}
 
 	run, err := newRunner(global.Runner)
@@ -282,6 +320,7 @@ func scaffoldAgent(repoRoot, id, title string, o startOpts) (spec *agentSpec, er
 		branch string
 		base   string
 		reuse  bool
+		root   = repo.Root // the manifest's repo_root
 	)
 	switch {
 	case guest:
@@ -292,7 +331,9 @@ func scaffoldAgent(repoRoot, id, title string, o startOpts) (spec *agentSpec, er
 		if target.Repo != repoName {
 			return nil, fmt.Errorf("--in %s is in repo %s, not %s; run from that repo", in, target.Repo, repoName)
 		}
-		wtPath = target.Worktree
+		// The host's root, not this checkout's: remove reads an in-place
+		// workspace from worktree == repo_root.
+		wtPath, root = target.Worktree, target.RepoRoot
 		branch = target.Branch
 		// Two editing tabs in one worktree can clobber each other's uncommitted
 		// files (the reason worktrees exist). Warn, but leave the call to the human
@@ -363,12 +404,12 @@ func scaffoldAgent(repoRoot, id, title string, o startOpts) (spec *agentSpec, er
 		return nil, err
 	}
 	briefPath := filepath.Join(taskAbs, taskdoc.Brief)
-	// Baseline captured before the in-form brief is written, so writing it counts
+	// Baseline captured before a given brief is written, so writing it counts
 	// as "brief written" and the agent is told to read it.
 	scaffolded, _ := os.ReadFile(briefPath)
 
-	// A brief composed in the cockpit replaces the template: move its images into
-	// the task-doc dir and resolve the [[image #N]] tokens to real references.
+	// A brief given up front replaces the template: move its images into the
+	// task-doc dir and resolve the [[image #N]] tokens to real references.
 	if err := writeBrief(taskAbs, briefPath, id, title, repoCfg.Task.Token, brief); err != nil {
 		return nil, err
 	}
@@ -395,7 +436,7 @@ func scaffoldAgent(repoRoot, id, title string, o startOpts) (spec *agentSpec, er
 		ID:        id,
 		Title:     title,
 		Repo:      repoName,
-		RepoRoot:  repo.Root,
+		RepoRoot:  root,
 		Worktree:  wtPath,
 		Branch:    branch,
 		Base:      base,
@@ -407,6 +448,7 @@ func scaffoldAgent(repoRoot, id, title string, o startOpts) (spec *agentSpec, er
 		State:     "working",
 		TaskMode:  taskMode.Name,
 		Color:     color,
+		Parent:    callingAgent(),
 		CreatedAt: time.Now(),
 	}
 	return &agentSpec{
@@ -423,6 +465,19 @@ func scaffoldAgent(repoRoot, id, title string, o startOpts) (spec *agentSpec, er
 		inPlace:       inPlace,
 		tab:           guest,
 	}, nil
+}
+
+// callingAgent is the tmux name of the kovan agent running this start, from
+// KOVAN_SESSION, or "" in a shell that is no agent's.
+func callingAgent() string {
+	name := os.Getenv(sessionEnv)
+	if name == "" {
+		return ""
+	}
+	if _, err := session.ReadByTmux(name); err != nil {
+		return ""
+	}
+	return name
 }
 
 // editTabIn returns the id of an agent already editing (non-read-only posture)
@@ -561,11 +616,48 @@ func briefWritten(spec *agentSpec) bool {
 	return !bytes.Equal(cur, spec.scaffolded) // unchanged scaffold means no brief
 }
 
-// writeBrief renders a cockpit-composed brief into context.md: it moves each
-// captured image into <taskAbs>/images/paste-N.png, resolves every [[image #N]]
-// token in the body to a markdown reference, and writes the brief under the task
-// heading. An empty brief is a no-op (the scaffolded template stands, for the
-// CLI's $EDITOR path).
+// checkNoBrief refuses a --brief for a task whose docs already hold a brief:
+// task docs outlive their agent, and that brief carries the task's decisions
+// and status. The template as scaffolded, under any title, is no brief; nor is
+// the same brief, left by a start of this one whose launch failed.
+func checkNoBrief(taskAbs, id, title, token, text string) error {
+	path := filepath.Join(taskAbs, taskdoc.Brief)
+	cur, err := os.ReadFile(path)
+	if err != nil {
+		return nil
+	}
+	if string(cur) == briefDoc(id, title, taskdoc.Substitute(text, id, title, token)) {
+		return nil // this start's own brief, from a run whose launch failed
+	}
+	if tmpl, err := taskdoc.BriefTemplate(templatesDir()); err == nil && untouchedBrief(string(cur), tmpl, id, token) {
+		return nil
+	}
+	return fmt.Errorf("task %s already has a brief (%s); give the new work its own id", id, path)
+}
+
+// untouchedBrief reports whether doc is the brief template as scaffolded for
+// id, under any title.
+func untouchedBrief(doc, tmpl, id, token string) bool {
+	parts := strings.Split(tmpl, "{{title}}")
+	for i, p := range parts {
+		parts[i] = regexp.QuoteMeta(taskdoc.Substitute(p, id, "", token))
+	}
+	re, err := regexp.Compile("^" + strings.Join(parts, "[^\n]*") + "$")
+	return err == nil && re.MatchString(doc)
+}
+
+// briefDoc is context.md for a brief given up front: the body under the task
+// heading.
+func briefDoc(id, title, body string) string {
+	return fmt.Sprintf("# %s — %s\n\n%s\n", id, title, body)
+}
+
+// writeBrief renders a brief given up front (the cockpit form's or --brief's)
+// into context.md: it moves each captured image into
+// <taskAbs>/images/paste-N.png, resolves every [[image #N]] token in the body
+// to a markdown reference, and writes the brief under the task heading. An
+// empty brief is a no-op (the scaffolded template stands, for the CLI's
+// $EDITOR path).
 func writeBrief(taskAbs, briefPath, id, title, token string, brief briefInput) error {
 	if brief.text == "" {
 		return nil
@@ -586,8 +678,7 @@ func writeBrief(taskAbs, briefPath, id, title, token string, brief briefInput) e
 			body = strings.ReplaceAll(body, token, ref)
 		}
 	}
-	out := fmt.Sprintf("# %s — %s\n\n%s\n", id, title, body)
-	if err := os.WriteFile(briefPath, []byte(out), 0o644); err != nil {
+	if err := os.WriteFile(briefPath, []byte(briefDoc(id, title, body)), 0o644); err != nil {
 		return fmt.Errorf("write brief: %w", err)
 	}
 	return nil
@@ -616,4 +707,24 @@ func templatesDir() string {
 		return filepath.Join(dir, "templates")
 	}
 	return ""
+}
+
+// readBrief reads a --brief: the file at path, or stdin for "-". An empty
+// brief is refused, since it would launch the agent on its title alone.
+func readBrief(path string, stdin io.Reader) (string, error) {
+	var data []byte
+	var err error
+	if path == "-" {
+		data, err = io.ReadAll(stdin)
+	} else {
+		data, err = os.ReadFile(path)
+	}
+	if err != nil {
+		return "", fmt.Errorf("read brief: %w", err)
+	}
+	text := strings.TrimSpace(string(data))
+	if text == "" {
+		return "", fmt.Errorf("brief %s is empty", path)
+	}
+	return text, nil
 }

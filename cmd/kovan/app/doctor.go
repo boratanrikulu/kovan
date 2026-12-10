@@ -14,6 +14,7 @@ import (
 	"github.com/boratanrikulu/kovan/internal/agent"
 	"github.com/boratanrikulu/kovan/internal/config"
 	"github.com/boratanrikulu/kovan/internal/mode"
+	"github.com/boratanrikulu/kovan/internal/skills"
 	"github.com/boratanrikulu/kovan/internal/taskdoc"
 	"github.com/spf13/cobra"
 )
@@ -223,6 +224,7 @@ func globalValueFindings(g *config.Global, home string) []config.Finding {
 		{"gates.push", g.Gates.Push},
 		{"gates.read_only", g.Gates.ReadOnly},
 		{"gates.write_paths", g.Gates.WritePaths},
+		{"gates.spawn", g.Gates.Spawn},
 		{"gates.default_branch.action", g.Gates.DefaultBranch.Action},
 	} {
 		if gate.action != "ask" && gate.action != "off" {
@@ -292,6 +294,14 @@ func agentFindings(g *config.Global) []config.Finding {
 	for _, t := range hookTargets(g) {
 		if !hooksInstalled(t.path, t.d) {
 			add(t.path, fmt.Sprintf("kovan's %s hooks are missing or stale; run `kovan setup`", t.d.Name()))
+		}
+	}
+	for _, name := range agent.Names() {
+		for _, skill := range skills.Names() {
+			path := filepath.Join(mustDriver(name).GlobalSkillsDir(), skill)
+			if _, err := os.Stat(filepath.Join(path, "SKILL.md")); err != nil {
+				add(path, fmt.Sprintf("kovan's built-in %s skill is not linked for %s; run `kovan setup`", skill, name))
+			}
 		}
 	}
 	return append(out, claudeHomeFindings(g)...)

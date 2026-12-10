@@ -1,6 +1,7 @@
 package git
 
 import (
+	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
@@ -226,4 +227,86 @@ func TestDirtyFromStatus(t *testing.T) {
 			}
 		})
 	}
+}
+
+// TestMainCheckout: the main worktree's root from any worktree of the repo,
+// except in a bare layout, where the repo has no checkout of its own and each
+// worktree stands for itself.
+func TestMainCheckout(t *testing.T) {
+	gitBefore231(t)
+	dir, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	main := filepath.Join(dir, "repo")
+	gitT(t, dir, "init", "-q", "-b", "main", main)
+	gitT(t, main, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "--allow-empty", "-m", "init")
+	linked := filepath.Join(dir, "repo-x")
+	gitT(t, main, "worktree", "add", "-q", "-b", "x", linked)
+	for _, from := range []string{main, linked} {
+		r, err := Open(from)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got, err := r.MainCheckout(); err != nil || got != main {
+			t.Errorf("from %s: main checkout %q, %v; want %q", from, got, err, main)
+		}
+	}
+
+	bare := filepath.Join(dir, "bare.git")
+	gitT(t, dir, "clone", "-q", "--bare", main, bare)
+	wt := filepath.Join(dir, "bare-wt")
+	gitT(t, bare, "worktree", "add", "-q", wt, "main")
+	r, err := Open(wt)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, err := r.MainCheckout(); err != nil || got != wt {
+		t.Errorf("bare layout: main checkout %q, %v; want the worktree %q", got, err, wt)
+	}
+
+	// A git dir outside the checkout (--separate-git-dir, a submodule): git
+	// lists the git dir as the main worktree, so the checkout names itself.
+	sep := filepath.Join(dir, "sep")
+	gitT(t, dir, "init", "-q", "-b", "main", "--separate-git-dir", filepath.Join(dir, "sep.git"), sep)
+	gitT(t, sep, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "--allow-empty", "-m", "init")
+	sepWt := filepath.Join(dir, "sep-x")
+	gitT(t, sep, "worktree", "add", "-q", "-b", "x", sepWt)
+	for from, want := range map[string]string{sep: sep, sepWt: sepWt} {
+		r, err := Open(from)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got, err := r.MainCheckout(); err != nil || got != want {
+			t.Errorf("separate git dir, from %s: main checkout %q, %v; want %q", from, got, err, want)
+		}
+	}
+
+	super := filepath.Join(dir, "super")
+	gitT(t, dir, "init", "-q", "-b", "main", super)
+	gitT(t, super, "-c", "protocol.file.allow=always", "submodule", "add", "-q", main, "lib")
+	lib := filepath.Join(super, "lib")
+	r, err = Open(lib)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, err := r.MainCheckout(); err != nil || got != lib {
+		t.Errorf("submodule: main checkout %q, %v; want %q", got, err, lib)
+	}
+}
+
+// gitBefore231 puts a git on PATH that refuses --path-format, as git before
+// 2.31 does (Debian 11 ships 2.30), and passes everything else to the real one.
+func gitBefore231(t *testing.T) {
+	t.Helper()
+	real, err := exec.LookPath("git")
+	if err != nil {
+		t.Skip("git not installed")
+	}
+	bin := t.TempDir()
+	script := "#!/bin/sh\nfor a in \"$@\"; do case \"$a\" in --path-format*) echo \"error: unknown option $a\" >&2; exit 129;; esac; done\nexec " + real + " \"$@\"\n"
+	if err := os.WriteFile(filepath.Join(bin, "git"), []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
 }

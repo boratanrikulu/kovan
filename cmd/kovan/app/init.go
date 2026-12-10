@@ -122,19 +122,28 @@ func initLaunch(prefix, command string) *exec.Cmd {
 	return exec.Command("sh", "-c", prefix+"exec "+command)
 }
 
-// ensureHooks installs kovan's hooks when missing, so `kovan init` alone yields
-// a live board: no separate `kovan setup` step first. Idempotent: a no-op when
-// they are already wired.
+// ensureHooks installs kovan's hooks and built-in skills when missing, so
+// `kovan init` alone yields a live board: no separate `kovan setup` step
+// first. Idempotent: a no-op when they are already wired.
 func ensureHooks() error {
 	global, err := config.LoadGlobal()
 	if err != nil {
 		return err
 	}
-	return installAllHooks(global, "", func(t hookTarget, added []string) {
+	err = installAllHooks(global, "", func(t hookTarget, added []string) {
 		if len(added) > 0 {
 			fmt.Printf("Installed kovan's %s hooks into %s.\n", t.d.Name(), t.path)
 		}
 	})
+	if err != nil {
+		return err
+	}
+	home, err := config.Dir()
+	if err != nil {
+		return err
+	}
+	linkKovanSkills(home, mustDriver(agent.Claude).GlobalSkillsDir())
+	return nil
 }
 
 // prepareInit does the deterministic half of init: ensure ~/.kovan exists and

@@ -58,8 +58,9 @@ type Manifest struct {
 	SummaryAt    time.Time         `yaml:"summary_at,omitempty"` // when that summary was generated
 	LastActivity time.Time         `yaml:"last_activity,omitempty"`
 	CreatedAt    time.Time         `yaml:"created_at"`
-	Extra        []Workspace       `yaml:"extra,omitempty"` // worktrees in other repos this agent also works in
-	Gate         *GatePass         `yaml:"gate,omitempty"`  // the last command a gate denied, for a CLI that cannot ask
+	Extra        []Workspace       `yaml:"extra,omitempty"`  // worktrees in other repos this agent also works in
+	Gate         *GatePass         `yaml:"gate,omitempty"`   // the last command a gate denied, for a CLI that cannot ask
+	Parent       string            `yaml:"parent,omitempty"` // the tmux name of the agent that started this one
 }
 
 // GatePass is a gated command waiting on the user's approval: the command (or

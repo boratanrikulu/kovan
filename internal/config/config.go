@@ -69,6 +69,7 @@ type Gates struct {
 	Push          string        `yaml:"push"`        // ask | off
 	ReadOnly      string        `yaml:"read_only"`   // ask | off — for read-only modes, confirm edits to the repo
 	WritePaths    string        `yaml:"write_paths"` // ask | off — for path-scoped modes, confirm edits outside their write paths
+	Spawn         string        `yaml:"spawn"`       // ask | off: confirm before an agent starts another agent
 	DefaultBranch DefaultBranch `yaml:"default_branch"`
 	Patterns      []Pattern     `yaml:"patterns"` // user-defined command gates, same engine as the built-ins
 }
@@ -157,6 +158,9 @@ func LoadGlobal() (*Global, error) {
 	}
 	if g.Gates.WritePaths == "" {
 		g.Gates.WritePaths = "ask"
+	}
+	if g.Gates.Spawn == "" {
+		g.Gates.Spawn = "ask"
 	}
 	if g.Gates.DefaultBranch.Action == "" {
 		g.Gates.DefaultBranch.Action = "ask"
@@ -256,6 +260,7 @@ const globalTemplate = `# kovan's own settings. Every line below is commented: t
 #   push: ask             # ask | off — confirm before git push / gh pr create
 #   read_only: ask        # ask | off — in read-only modes, confirm edits to the repo
 #   write_paths: ask      # ask | off — in path-scoped modes, confirm edits outside their write paths
+#   spawn: ask            # ask | off: confirm before an agent starts another agent (kovan start)
 #   default_branch:
 #     action: ask         # ask | off — confirm git commit on a protected branch
 #     branches: [main, master]

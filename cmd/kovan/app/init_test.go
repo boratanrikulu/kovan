@@ -80,6 +80,9 @@ func TestRunInitLaunch(t *testing.T) {
 	if err := runInit("/work/agent", ""); err != nil {
 		t.Fatal(err)
 	}
+	if !skillReadable(filepath.Join(os.Getenv("HOME"), ".claude", "skills")) {
+		t.Error("init left kovan's built-in skill unlinked")
+	}
 	got, err := os.ReadFile(record)
 	if err != nil {
 		t.Fatal(err)

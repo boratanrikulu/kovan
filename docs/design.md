@@ -74,7 +74,10 @@ and hands them to the agent CLI, the same way for Claude Code and Codex:
   The compose then leaves it out for Claude agents, which already load it.
 - Skills are symlinked, never copied: global ones into `~/.claude/skills/` and
   `~/.agents/skills/`, scoped ones into the worktree's `.claude/skills` and
-  `.agents/skills`, no-clobber in both directions.
+  `.agents/skills`, no-clobber in both directions. kovan's own built-in skill
+  (`kovan-spawn`) is the one copy: each launch writes it from the binary to
+  `~/.kovan/builtin/skills/` when it differs, and it is linked like a global
+  one, giving way to a global skill of the same name.
 
 Effective context = global + account + domain + project-private +
 project-public (the repo's own committed files) + the task brief. Most
@@ -164,6 +167,14 @@ task starts where the last one stopped. The default `code` mode is
 spec-first: the agent turns the brief into `spec.md` and stops for your
 approval, so a wrong assumption dies before any code exists.
 
+Related work starts from the agent that holds the context: it writes a
+handoff into its own task docs and runs `kovan start --brief <handoff>`,
+behind the `spawn` gate, once you said go. The new agent records its parent
+and sorts into the parent's family on the board; when both run on one login,
+its method points at the parent's task docs, so it can read the
+decisions behind the handoff too. A parent never drives its children; you
+do.
+
 ## The monitor
 
 The board's summaries answer "what is every agent doing, and does anyone
@@ -193,8 +204,9 @@ status from the session index.
 - **No embedded LLM.** The binary never calls a model API. The one exception
   in spirit, the monitor, launches the agent CLI you already have.
 - **No sync engine.** The method is read from its files at every launch and
-  skills are symlinks. The composed text is a launch artifact, rebuilt every
-  time and never edited, so there is no copy to drift.
+  skills are symlinks. The composed text and the built-in skills' copies are
+  launch artifacts, rewritten from their source every time and never edited,
+  so there is no copy to drift.
 - **tmux is the runner.** A pty multiplexer can detach and reattach an
   interactive TUI; OS job control can't. The runner is behind an interface,
   and so is the agent CLI: a small driver each for Claude Code and Codex.

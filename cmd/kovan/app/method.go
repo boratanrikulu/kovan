@@ -75,6 +75,7 @@ var methodLinkCmd = &cobra.Command{
 				fmt.Printf("Linked %d global skill(s) into %s for %s.\n", len(skills), dir, name)
 			}
 		}
+		linkKovanSkills(home, filepath.Join(filepath.Dir(path), "skills"))
 		return nil
 	},
 }
@@ -196,7 +197,8 @@ func methodContext(id string) (methodCtx, error) {
 }
 
 // effectiveMethod is the full ordered layer set kovan composes for an agent:
-// global, the per-worktree layers, the repo's public method, and the task docs.
+// global, kovan's built-in skills, the per-worktree layers, the mode, the
+// repo's public method, and the task docs.
 func effectiveMethod(home string, c methodCtx) []method.Layer {
 	// Worktree layers come pre-expanded; the others are expanded here so every
 	// layer shows the files its @imports transitively pull in.
@@ -205,6 +207,9 @@ func effectiveMethod(home string, c methodCtx) []method.Layer {
 		Files:  method.ResolveImports(method.Global(home)),
 		Skills: method.SkillFiles(method.GlobalSkills(home)),
 	}}
+	if dirs := builtinSkillDirs(home); len(dirs) > 0 {
+		layers = append(layers, method.Layer{Name: "built-in", Skills: method.SkillFiles(dirs)})
+	}
 	layers = append(layers, method.Worktree(home, c.account, c.domain, c.repo)...)
 	// The task mode contributes its working method (its method.md) as a layer, so
 	// the inspector shows what a review/analyze/… agent is actually governed by.

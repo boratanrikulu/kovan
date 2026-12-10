@@ -35,7 +35,8 @@ func doctorHome(t *testing.T) string {
 }
 
 // agentReady gives the test a machine where the agent checks pass: a HOME of
-// its own with kovan's claude hooks installed, and a claude on PATH.
+// its own with kovan's claude hooks and built-in skills installed, and a
+// claude on PATH.
 func agentReady(t *testing.T) {
 	t.Helper()
 	t.Setenv("HOME", t.TempDir())
@@ -56,6 +57,11 @@ func agentReady(t *testing.T) {
 	d := mustDriver(agent.Claude)
 	if _, err := installHooks(d.HooksFile(d.DefaultHome()), d); err != nil {
 		t.Fatal(err)
+	}
+	for _, name := range agent.Names() {
+		if _, err := linkBuiltinSkills(os.Getenv("KOVAN_HOME"), mustDriver(name).GlobalSkillsDir()); err != nil {
+			t.Fatal(err)
+		}
 	}
 }
 

@@ -32,6 +32,7 @@ type boardRow struct {
 	Pinned    bool                // kept at the top of the board
 	Color     string              // the row's stripe color, a palette name
 	Extra     []session.Workspace // the agent's worktrees in other repos
+	Child     bool                // leads a workspace placed in another's family (marked ↳)
 }
 
 // workspaces lists the row's worktrees as repo + path, the primary first.
@@ -80,7 +81,7 @@ func loadBoard() ([]boardRow, error) {
 // group the first-in (owner) leads its sibling tabs. State comes from the
 // injected liveness check so the assembly is testable without a runner.
 func assembleBoard(manifests []*session.Manifest, alive func(name string) bool) []boardRow {
-	sortClustered(manifests)
+	placed := sortClustered(manifests)
 	rows := make([]boardRow, 0, len(manifests))
 	for _, m := range manifests {
 		// Archived agents are set aside (tmux killed, worktree kept); otherwise a
@@ -120,51 +121,126 @@ func assembleBoard(manifests []*session.Manifest, alive func(name string) bool) 
 			Summary:   m.Summary,
 			SummaryAt: m.SummaryAt,
 			Extra:     m.Extra,
+			Child:     placed[m.Tmux],
 		})
 	}
 	return rows
 }
 
-// sortClustered orders manifests so a workspace's tabs are adjacent: pinned
-// groups lead (a group is pinned when any of its tabs is, so a pin lifts the
-// whole cluster and the └ marker's adjacency holds), groups (by worktree) are
-// ranked by their newest member so they stay roughly newest-first, and within
-// a group the oldest (the first-in/owner) leads.
-func sortClustered(manifests []*session.Manifest) {
-	// Group by worktree; an agent with no worktree is its own group so unrelated
-	// agents still sort newest-first. A workspace's archived tabs form their own
-	// group: active and archived are separate board views, so an agent must rank
-	// by its own view's pins and recency, not a worktree-mate's on the other tab.
-	key := func(m *session.Manifest) string {
-		k := m.Worktree
-		if k == "" {
-			k = "\x00" + m.Tmux
+// sortClustered orders manifests so a workspace's tabs are adjacent and an
+// agent's children follow it. A workspace (the tabs sharing a worktree) joins
+// the family of its first tab's parent, so a family is a root workspace and
+// every workspace started from it, grandchildren included. Pinned families
+// lead (a pin on any tab lifts the whole family, so the └ and ↳ adjacency
+// holds), families rank by their newest member so they stay roughly
+// newest-first, the root's workspace leads its family and the others follow in
+// the order they started, and within a workspace the oldest (the first-in,
+// owner) leads. It returns the tmux names of the agents that lead a workspace
+// placed in another's family, the rows the board marks with ↳.
+func sortClustered(manifests []*session.Manifest) (placed map[string]bool) {
+	byTmux := indexByTmux(manifests)
+	owner := map[string]*session.Manifest{}
+	for _, m := range manifests {
+		if o, ok := owner[workspaceKey(m)]; !ok || m.CreatedAt.Before(o.CreatedAt) {
+			owner[workspaceKey(m)] = m
 		}
-		if m.Archived {
-			return "archived\x00" + k
-		}
-		return k
 	}
+	family := map[string]string{}
+	placed = map[string]bool{}
+	for k, o := range owner {
+		family[k] = rootWorkspace(k, owner, byTmux)
+		if family[k] != k {
+			placed[o.Tmux] = true
+		}
+	}
+	fam := func(m *session.Manifest) string { return family[workspaceKey(m)] }
 	newest := map[string]time.Time{}
 	pinned := map[string]bool{}
 	for _, m := range manifests {
-		if t, ok := newest[key(m)]; !ok || m.CreatedAt.After(t) {
-			newest[key(m)] = m.CreatedAt
+		if t, ok := newest[fam(m)]; !ok || m.CreatedAt.After(t) {
+			newest[fam(m)] = m.CreatedAt
 		}
 		if m.Pinned {
-			pinned[key(m)] = true
+			pinned[fam(m)] = true
 		}
 	}
 	sort.SliceStable(manifests, func(i, j int) bool {
 		a, b := manifests[i], manifests[j]
-		if key(a) != key(b) {
-			if pinned[key(a)] != pinned[key(b)] {
-				return pinned[key(a)]
+		if fam(a) != fam(b) {
+			if pinned[fam(a)] != pinned[fam(b)] {
+				return pinned[fam(a)]
 			}
-			return newest[key(a)].After(newest[key(b)])
+			if !newest[fam(a)].Equal(newest[fam(b)]) {
+				return newest[fam(a)].After(newest[fam(b)])
+			}
+			return fam(a) < fam(b)
+		}
+		wa, wb := workspaceKey(a), workspaceKey(b)
+		if wa != wb {
+			if !owner[wa].CreatedAt.Equal(owner[wb].CreatedAt) {
+				return owner[wa].CreatedAt.Before(owner[wb].CreatedAt)
+			}
+			return wa < wb
 		}
 		return a.CreatedAt.Before(b.CreatedAt)
 	})
+	return placed
+}
+
+// workspaceKey groups an agent with the tabs sharing its worktree. An agent
+// with no worktree is its own group. A workspace's archived tabs form their own
+// group: active and archived are separate board views, so an agent must rank
+// by its own view's pins and recency, not a worktree-mate's on the other tab.
+func workspaceKey(m *session.Manifest) string {
+	k := m.Worktree
+	if k == "" {
+		k = "\x00" + m.Tmux
+	}
+	if m.Archived {
+		return "archived\x00" + k
+	}
+	return k
+}
+
+// rootWorkspace follows workspace k's first tab up through its parents, one
+// workspace at a time, to the workspace its family is rooted in. Each step
+// lands on an older first tab (a parent is older than its child), so the
+// climb ends within one step per workspace; the bound keeps a board refresh
+// from ever spinning on a cycle.
+func rootWorkspace(k string, owner, byTmux map[string]*session.Manifest) string {
+	for range owner {
+		p := parentOn(owner[k], byTmux)
+		if p == nil {
+			return k
+		}
+		k = workspaceKey(p)
+	}
+	return k
+}
+
+// parentOn returns the agent that started m when it is on the same board view
+// (both active or both archived), else nil.
+func parentOn(m *session.Manifest, byTmux map[string]*session.Manifest) *session.Manifest {
+	p, ok := byTmux[m.Parent]
+	if !ok || m.Parent == "" || p.Archived != m.Archived || !isParent(p, m) {
+		return nil
+	}
+	return p
+}
+
+// isParent reports whether p can be the agent that started m: it existed
+// first. A parent is named by its tmux name, which a later agent with the
+// same repo and id takes over once the parent is removed.
+func isParent(p, m *session.Manifest) bool {
+	return p.CreatedAt.Before(m.CreatedAt)
+}
+
+func indexByTmux(manifests []*session.Manifest) map[string]*session.Manifest {
+	out := make(map[string]*session.Manifest, len(manifests))
+	for _, m := range manifests {
+		out[m.Tmux] = m
+	}
+	return out
 }
 
 // filterRows screens the board for one view: the active view keeps non-archived

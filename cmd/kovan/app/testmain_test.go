@@ -8,11 +8,11 @@ import (
 
 // TestMain forces KOVAN_HOME to a throwaway dir when the caller didn't set
 // one, so no test can ever read or prune the real ~/.kovan session index.
-// CODEX_HOME always gets one: a test that installs hooks would otherwise write
-// them into the real ~/.codex once codex is on PATH. tmux gets a server of its
-// own (TMUX_TMPDIR, with TMUX unset so no command follows it to the outer
-// one), so tests that start agents never touch the user's sessions or key
-// bindings.
+// CODEX_HOME and HOME always get one: a test that installs hooks or links
+// skills would otherwise write into the real ~/.codex, ~/.claude or
+// ~/.agents. tmux gets a server of its own (TMUX_TMPDIR, with TMUX unset so
+// no command follows it to the outer one), so tests that start agents never
+// touch the user's sessions or key bindings.
 func TestMain(m *testing.M) {
 	var temps []string
 	tempEnv := func(key, pattern string) string {
@@ -25,6 +25,7 @@ func TestMain(m *testing.M) {
 		return dir
 	}
 	tempEnv("CODEX_HOME", "kovan-test-codex-")
+	tempEnv("HOME", "kovan-test-user-")
 	if os.Getenv("KOVAN_HOME") == "" {
 		tempEnv("KOVAN_HOME", "kovan-test-home-")
 	}

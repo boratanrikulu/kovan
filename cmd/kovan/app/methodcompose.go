@@ -64,6 +64,9 @@ func composeMethod(home string, m *session.Manifest, d agent.Driver) (string, er
 		if h := filepath.Join(notes, handoffFile); fileExists(h) {
 			block += "\n\nAnother agent worked on this task before you; its handoff note is " + h + "."
 		}
+		if p, docs := parentOf(m); p != nil {
+			block += fmt.Sprintf("\n\nThis task was started by agent %s (%s); its task docs are %s.", p.ID, p.Repo, docs)
+		}
 		if section := workspacesSection(m.Worktree, m.Repo, m.Extra); section != "" {
 			block += "\n\n" + section
 		}
@@ -80,6 +83,25 @@ func composeMethod(home string, m *session.Manifest, d agent.Driver) (string, er
 		return "", nil
 	}
 	return "# kovan method\n\n" + strings.Join(parts, "\n\n") + "\n", nil
+}
+
+// parentOf returns the agent that started m and its task docs, while both are
+// still there and the parent runs on m's login: the same account, and the
+// same CLI (an empty account is each CLI's own login). An agent on another
+// login gets no pointer into its docs.
+func parentOf(m *session.Manifest) (*session.Manifest, string) {
+	if m.Parent == "" {
+		return nil, ""
+	}
+	p, err := session.ReadByTmux(m.Parent)
+	if err != nil || p.Account != m.Account || mustDriver(p.Agent).Name() != mustDriver(m.Agent).Name() || !isParent(p, m) {
+		return nil, ""
+	}
+	docs, err := taskDocsFor(p)
+	if err != nil || !exists(docs) {
+		return nil, ""
+	}
+	return p, docs
 }
 
 // methodFiles lists the method files for m, @imports expanded, each once:

@@ -61,7 +61,8 @@ different method.*
   the rest, including what the matcher cannot see.
 - **tasks that remember.** every task gets a brief, a spec, and a learnings
   file in a durable store outside the worktree. agents come and go, the notes
-  accumulate.
+  accumulate. ask an agent to start the related next task and it writes the
+  handoff and starts the new agent with it, after you confirm.
 
 ![the method stack one agent runs under](docs/img/method.png)
 *Every agent is born into this: your global rules, account voice, domain
@@ -128,7 +129,7 @@ trace.
 ## quickstart
 
 ```sh
-kovan setup                # once per machine: wire the hooks into each agent CLI
+kovan setup                # once per machine: wire the hooks and kovan's skills into each agent CLI
 cd your-repo
 kovan init                 # onboard the repo: sort its AI files into layers (or just set defaults if it has none)
 kovan                      # the board

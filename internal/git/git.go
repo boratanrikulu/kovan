@@ -166,6 +166,7 @@ type Worktree struct {
 	Path   string
 	Branch string
 	Head   string
+	Bare   bool // the bare repository itself, with no checkout
 }
 
 // WorktreeList parses `git worktree list --porcelain`.
@@ -192,6 +193,8 @@ func parseWorktrees(out string) []Worktree {
 			cur.Head = strings.TrimPrefix(line, "HEAD ")
 		case strings.HasPrefix(line, "branch "):
 			cur.Branch = strings.TrimPrefix(strings.TrimPrefix(line, "branch "), "refs/heads/")
+		case line == "bare":
+			cur.Bare = true
 		case line == "":
 			if cur.Path != "" {
 				list = append(list, cur)
@@ -321,4 +324,36 @@ func run(dir string, args ...string) (string, error) {
 		return "", err
 	}
 	return stdout.String(), nil
+}
+
+// MainCheckout returns the root of the repository's main checkout, the same
+// from any of its worktrees: what names the repo and where new worktrees go.
+// It is the first entry git lists, unless that entry is no checkout (a bare
+// repo, or a git dir kept outside its checkout, as --separate-git-dir and
+// submodules do); then r's own root stands for it.
+func (r *Repo) MainCheckout() (string, error) {
+	out, err := r.git("rev-parse", "--git-common-dir")
+	if err != nil {
+		return "", err
+	}
+	common := strings.TrimSpace(out)
+	if !filepath.IsAbs(common) {
+		common = filepath.Join(r.Root, common)
+	}
+	list, err := r.WorktreeList()
+	if err != nil {
+		return "", err
+	}
+	if len(list) == 0 || list[0].Bare || realPath(list[0].Path) == realPath(common) {
+		return r.Root, nil
+	}
+	return list[0].Path, nil
+}
+
+// realPath resolves p's symlinks, or cleans it when it can't be resolved.
+func realPath(p string) string {
+	if r, err := filepath.EvalSymlinks(p); err == nil {
+		return r
+	}
+	return filepath.Clean(p)
 }

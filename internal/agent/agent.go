@@ -23,6 +23,7 @@ type Launch struct {
 	Bin       string   // the binary, a name on PATH or a path
 	Prompt    string   // the opening user message; unused on resume
 	Dirs      []string // extra dirs the agent may read and write
+	ReadDirs  []string // dirs the agent may only read
 	SessionID string   // the conversation to create (fresh) or reopen (resume)
 	Resume    bool
 	Method    string // the composed method file, loaded as part of the system prompt; "" for none
